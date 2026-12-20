@@ -16,9 +16,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Amazon Goods Services — Sign In",
+  title: "Amazon Relief Operations — Winter Relief & Blanket Run",
   description:
-    "Coordinating essential winter supply distribution, live fleet tracking, predictive supplier insights, and AI-assisted delivery rerouting.",
+    "Emergency winter relief logistics — coordinating blanket bundle intake, shelter distribution, and AI-assisted severe-weather corridor routing.",
 };
 
 export default function RootLayout({
@@ -27,11 +27,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} dark`}
-    >
-      <body className="min-h-screen flex flex-col justify-center relative overflow-x-hidden selection:bg-sky-500/30 selection:text-white">
+    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} dark`}>
+      <body className="min-h-screen bg-[#0b0d13] font-sans text-slate-100 antialiased">
         <ToastProvider>{children}</ToastProvider>
       </body>
     </html>

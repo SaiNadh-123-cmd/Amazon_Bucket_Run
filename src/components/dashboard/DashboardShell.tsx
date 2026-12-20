@@ -1,18 +1,19 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
+  AlertOctagon,
   Building2,
   Database,
   LogOut,
   PackageSearch,
-  ShieldCheck,
   Truck,
 } from "lucide-react";
 import { AiChatbotWidget } from "@/components/dashboard/AiChatbotWidget";
 import { NotificationBell } from "@/components/dashboard/NotificationBell";
-import type { ApiModeStatus, Role, SessionUser } from "@/types/domain";
+import { ProblemReportConsole } from "@/components/dashboard/ProblemReportConsole";
+import type { ApiModeStatus, ReroutePlan, Role, SessionUser } from "@/types/domain";
 
 interface DashboardShellProps {
   user: SessionUser;
@@ -22,23 +23,41 @@ interface DashboardShellProps {
   activeSection?: string;
   navItems: { id: string; label: string }[];
   onSelectNav?: (id: string) => void;
+  onProblemReroute?: (plan: ReroutePlan) => void;
+  onStateMutated?: () => void;
   children: ReactNode;
 }
 
 const ROLE_BADGE: Record<Role, { label: string; style: string }> = {
-  consumer: {
-    label: "CONSUMER",
-    style: "border-sky-500/50 bg-[#0c2648] text-sky-300",
+  shelter_recipient: {
+    label: "PARTNER SHELTER",
+    style: "border-sky-400/45 bg-[#0b1f3a] text-sky-300",
   },
-  supplier: {
-    label: "SUPPLIER",
-    style: "border-amber-500/50 bg-[#261a06] text-amber-300",
+  volunteer_donor: {
+    label: "VOLUNTEER HUB",
+    style: "border-amber-400/45 bg-[#261a06] text-amber-300",
   },
-  worker: {
-    label: "WORKER",
-    style: "border-emerald-500/50 bg-[#062421] text-emerald-300",
+  fleet_operator: {
+    label: "FLEET OPS",
+    style: "border-emerald-400/45 bg-[#062421] text-emerald-300",
   },
 };
+
+function getRoleBackgroundAsset(user: SessionUser): {
+  type: "video" | "image";
+  src: string;
+} {
+  if (user.role === "shelter_recipient") {
+    return { type: "image", src: "/backgrounds/consumer-bg.png" };
+  }
+  if (user.role === "volunteer_donor") {
+    return { type: "image", src: "/backgrounds/supplier-bg.png" };
+  }
+  if (user.workerType === "driver") {
+    return { type: "video", src: "/backgrounds/driver-bg.mp4" };
+  }
+  return { type: "image", src: "/backgrounds/maintainer-distributor-bg.png" };
+}
 
 export function DashboardShell({
   user,
@@ -48,12 +67,30 @@ export function DashboardShell({
   activeSection,
   navItems,
   onSelectNav,
+  onProblemReroute,
+  onStateMutated,
   children,
 }: DashboardShellProps) {
   const router = useRouter();
+  const [bgFailed, setBgFailed] = useState(false);
+
   const badge = ROLE_BADGE[user.role];
+  const bgAsset = getRoleBackgroundAsset(user);
   const RoleIcon =
-    user.role === "supplier" ? Building2 : user.role === "worker" ? Truck : PackageSearch;
+    user.role === "volunteer_donor"
+      ? Building2
+      : user.role === "fleet_operator"
+      ? Truck
+      : PackageSearch;
+
+  const fleetLabel =
+    user.workerType === "driver"
+      ? "DRIVER"
+      : user.workerType === "maintainer"
+      ? "MAINTAINER"
+      : user.workerType === "distributor"
+      ? "DISTRIBUTOR"
+      : "";
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -62,119 +99,161 @@ export function DashboardShell({
   };
 
   return (
-    <div className="min-h-screen w-full bg-[#050b18] text-slate-100 flex">
-      {/* Solid Blue Ice Left Sidebar */}
-      <aside className="hidden md:flex w-64 shrink-0 flex-col border-r border-sky-500/25 bg-[#071326]">
-        <div className="flex items-center gap-3 border-b border-sky-500/20 px-5 py-4">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white p-1">
+    <div className="relative min-h-screen w-full bg-[#050b18] text-slate-100 flex flex-col">
+      {/* Fixed Role-Based Background Image or Continuous Video Loop */}
+      {!bgFailed && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+        >
+          {bgAsset.type === "video" ? (
+            <video
+              autoPlay
+              loop
+              muted
+              playsInline
+              onError={() => setBgFailed(true)}
+              className="h-full w-full object-cover"
+            >
+              <source src={bgAsset.src} type="video/mp4" />
+            </video>
+          ) : (
             <img
-              src="/images/ags-logo.png"
-              alt="Amazon Goods Services"
-              className="h-full w-full object-contain"
+              src={bgAsset.src}
+              alt=""
+              onError={() => setBgFailed(true)}
+              className="h-full w-full object-cover"
             />
-          </div>
-          <div className="min-w-0">
-            <p className="truncate text-sm font-bold text-white">Amazon Goods</p>
-            <p className="truncate text-[11px] font-medium text-sky-400">
-              {user.companyName}
-            </p>
-          </div>
+          )}
+          {/* Subtle dark-blue scrim keeping background clearly visible while preserving contrast */}
+          <div
+            className="absolute inset-0"
+            style={{
+              background:
+                "linear-gradient(180deg, rgba(5, 11, 24, 0.56) 0%, rgba(5, 11, 24, 0.45) 50%, rgba(5, 11, 24, 0.68) 100%)",
+            }}
+          />
         </div>
+      )}
 
-        <nav className="flex-1 space-y-1 p-3">
-          {navItems.map((item) => {
-            const active = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onSelectNav?.(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-left text-xs font-semibold transition ${
-                  active
-                    ? "bg-[#007CC3] text-white"
-                    : "text-slate-300 hover:bg-[#0d2140] hover:text-white"
-                }`}
-              >
-                <span
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    active ? "bg-white" : "bg-sky-500/50"
-                  }`}
-                />
-                {item.label}
-              </button>
-            );
-          })}
-        </nav>
+      {/* Single Fixed Solid Top Navigation Bar */}
+      <header className="fixed top-0 left-0 right-0 z-50 w-full border-b border-sky-400/25 bg-[#07162a] px-3 py-2 sm:px-5">
+        <div className="mx-auto flex max-w-[1440px] flex-nowrap items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+          {/* Left: Brand + Role Badge */}
+          <div className="flex shrink-0 items-center gap-2 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white p-1">
+              <img
+                src="/images/ags-logo.png"
+                alt="Amazon Relief Operations"
+                className="h-full w-full object-contain"
+              />
+            </div>
+            <div className="leading-tight shrink-0">
+              <p className="text-xs sm:text-sm font-bold text-white whitespace-nowrap">
+                Amazon Relief Operations
+              </p>
+              <p className="text-[10px] font-medium text-sky-300 whitespace-nowrap">
+                {user.companyName}
+              </p>
+            </div>
 
-        {/* Connection Mode Status */}
-        <div className="m-3 rounded-xl border border-sky-500/25 bg-[#050f20] p-3 text-[11px] space-y-1.5">
-          <div className="flex items-center justify-between text-slate-300">
-            <span className="flex items-center gap-1.5 font-semibold">
-              <Database className="h-3.5 w-3.5 text-sky-400" />
-              Database
-            </span>
             <span
-              className={`font-mono text-[10px] font-bold uppercase ${
-                apiStatus?.database === "postgres" ? "text-emerald-400" : "text-amber-300"
+              className={`hidden md:inline-flex shrink-0 items-center gap-1 rounded-lg border px-2 py-0.5 font-mono text-[10px] font-bold tracking-wider whitespace-nowrap ${badge.style}`}
+            >
+              <RoleIcon className="h-3 w-3 shrink-0" />
+              {badge.label}
+              {fleetLabel ? ` • ${fleetLabel}` : ""}
+            </span>
+          </div>
+
+          {/* Center: Primary View Tabs (Single Line) */}
+          <nav
+            aria-label="Dashboard views"
+            className="flex shrink-0 flex-nowrap items-center gap-1 rounded-xl border border-sky-400/30 bg-[#050f20] p-1"
+          >
+            {navItems.map((item) => {
+              const active = activeSection === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => onSelectNav?.(item.id)}
+                  className={`shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                    active
+                      ? "bg-[#007CC3] text-white"
+                      : "text-slate-300 hover:bg-[#0b1f3a] hover:text-white"
+                  }`}
+                >
+                  {item.label}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => onSelectNav?.("problem-report")}
+              className={`inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
+                activeSection === "problem-report"
+                  ? "bg-amber-600 text-white"
+                  : "text-amber-300 hover:bg-[#261a06] hover:text-amber-200"
               }`}
             >
-              {apiStatus?.database === "postgres" ? "PostgreSQL" : "Demo Mode"}
-            </span>
-          </div>
-          <p className="text-[10px] leading-relaxed text-slate-400">
-            {apiStatus?.database === "postgres"
-              ? "Connected to amazon_goods_services."
-              : "Set DATABASE_URL in .env & run npm run db:setup for live PostgreSQL."}
-          </p>
-        </div>
-      </aside>
+              <AlertOctagon className="h-3.5 w-3.5 shrink-0" />
+              Problem Report Console
+            </button>
+          </nav>
 
-      {/* Main Content Area */}
-      <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Navbar */}
-        <header className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-sky-500/25 bg-[#081529] px-5 py-3.5">
-          <div className="flex items-center gap-3 min-w-0">
+          {/* Right: DB Indicator + User + Notifications + Logout */}
+          <div className="flex shrink-0 items-center gap-1.5">
             <span
-              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 font-mono text-[10px] font-bold tracking-wider ${badge.style}`}
+              title={
+                apiStatus?.database === "postgres"
+                  ? "Connected to PostgreSQL"
+                  : "Demo Mode store"
+              }
+              className="hidden xl:inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-400/30 bg-[#0b1f3a] px-2 py-1 font-mono text-[10px] font-semibold text-slate-200 whitespace-nowrap"
             >
-              <RoleIcon className="h-3 w-3" />
-              {badge.label}
-              {user.workerType ? ` • ${user.workerType.toUpperCase()}` : ""}
+              <Database className="h-3 w-3 text-sky-400" />
+              {apiStatus?.database === "postgres" ? "PG" : "DEMO"}
             </span>
-            <span className="hidden sm:inline-flex items-center gap-1.5 rounded-lg border border-sky-500/25 bg-[#061224] px-2.5 py-1 text-xs font-semibold text-white">
-              <ShieldCheck className="h-3.5 w-3.5 text-sky-400" />
-              {user.companyName}
-            </span>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <div className="hidden sm:block text-right mr-1">
-              <p className="text-xs font-semibold text-white">{user.fullName}</p>
-              <p className="text-[11px] text-slate-400">{user.email}</p>
+            <div className="hidden 2xl:block text-right mr-1 whitespace-nowrap">
+              <p className="text-xs font-semibold text-white leading-tight">
+                {user.fullName}
+              </p>
+              <p className="text-[10px] text-slate-300 leading-tight">{user.email}</p>
             </div>
             <NotificationBell />
             <button
               type="button"
               onClick={handleLogout}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/40 bg-[#1e0e18] px-3 py-2 text-xs font-semibold text-rose-200 transition hover:bg-rose-600 hover:text-white"
+              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-rose-500/45 bg-[#2a0c18] px-2.5 py-1.5 text-[11px] font-semibold text-rose-200 transition hover:bg-rose-600 hover:text-white"
             >
-              <LogOut className="h-3.5 w-3.5" />
+              <LogOut className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Logout</span>
             </button>
           </div>
-        </header>
+        </div>
+      </header>
 
-        <main className="flex-1 p-5 sm:p-7 max-w-[1440px] w-full mx-auto space-y-6 pb-24">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-white">{title}</h1>
-            <p className="mt-1 text-xs sm:text-sm text-slate-300">{subtitle}</p>
-          </div>
+      {/* Main Content — Generous top offset clears fixed single-row navbar cleanly */}
+      <main className="relative z-10 flex-1 w-full max-w-[1440px] mx-auto px-4 pt-24 pb-20 sm:px-6 space-y-4">
+        <div className="inline-block rounded-2xl border border-sky-400/35 bg-[#07162a] px-4 py-3 shadow-lg">
+          <h1 className="text-xl font-bold tracking-tight text-white">{title}</h1>
+          <p className="mt-0.5 text-xs text-slate-300">{subtitle}</p>
+        </div>
 
-          {children}
-        </main>
-      </div>
+        {activeSection === "problem-report" ? (
+          <ProblemReportConsole
+            user={user}
+            geminiLive={apiStatus?.gemini === "live"}
+            onRerouteApplied={onProblemReroute}
+            onStateMutated={onStateMutated}
+          />
+        ) : (
+          children
+        )}
+      </main>
 
-      {/* Floating Shared AI Chatbot across all dashboards */}
+      {/* Floating Shared AI Chatbot */}
       <AiChatbotWidget
         role={user.role}
         workerType={user.workerType}

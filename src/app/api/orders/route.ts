@@ -1,48 +1,51 @@
 import { NextResponse } from "next/server";
-import { getSessionFromCookies } from "@/lib/auth";
+import { getSupabaseUser } from "@/lib/auth";
 import {
   ConflictError,
   ValidationError,
-  createOrder,
-  listOrders,
+  createReliefRequest,
+  listReliefRequests,
 } from "@/lib/data";
-import { syncEventToAwsBackend } from "@/lib/services/aws-sync";
 
 export async function GET() {
-  const session = await getSessionFromCookies();
+  const session = await getSupabaseUser();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-  const orders = await listOrders(session.companyId);
+  const requests = await listReliefRequests(session.companyId);
   return NextResponse.json({
     orders:
-      session.role === "consumer"
-        ? orders.filter((o) => o.consumer_id === session.id)
-        : orders,
+      session.role === "shelter_recipient"
+        ? requests.filter((o) => o.consumer_id === session.id)
+        : requests,
   });
 }
 
 export async function POST(req: Request) {
-  const session = await getSessionFromCookies();
-  if (!session || session.role !== "consumer") {
+  const session = await getSupabaseUser();
+  if (!session || session.role !== "shelter_recipient") {
     return NextResponse.json(
-      { error: "Only Consumer accounts can place new orders." },
+      { error: "Only Partner Shelter accounts can request relief bundles." },
       { status: 403 }
     );
   }
   try {
     const body = await req.json();
-    const order = await createOrder({
+    const deliveryAddress = String(body.deliveryAddress || "");
+    const providedLat = typeof body.lat === "number" && Number.isFinite(body.lat) ? body.lat : undefined;
+    const providedLng = typeof body.lng === "number" && Number.isFinite(body.lng) ? body.lng : undefined;
+    const request = await createReliefRequest({
       consumerId: session.id,
       companyId: session.companyId,
       itemName: String(body.itemName || ""),
       quantity: Number(body.quantity ?? 1),
-      deliveryAddress: String(body.deliveryAddress || ""),
+      deliveryAddress,
+      lat: providedLat,
+      lng: providedLng,
     });
-    void syncEventToAwsBackend("order_created", { orderId: order.id, companyId: session.companyId });
-    return NextResponse.json({ order }, { status: 201 });
+    return NextResponse.json({ order: request }, { status: 201 });
   } catch (err) {
     if (err instanceof ConflictError || err instanceof ValidationError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }
-    return NextResponse.json({ error: "Failed to place order." }, { status: 500 });
+    return NextResponse.json({ error: "Failed to place request." }, { status: 500 });
   }
 }

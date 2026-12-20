@@ -24,21 +24,21 @@ interface DemoAccountsDrawerProps {
 }
 
 function getAccountIcon(account: DemoAccount) {
-  if (account.role === "consumer") return PackageSearch;
-  if (account.role === "supplier") return Building2;
-  if (account.workerType === "Maintainer") return Wrench;
-  if (account.workerType === "Distributor") return Package;
+  if (account.role === "shelter_recipient") return PackageSearch;
+  if (account.role === "volunteer_donor") return Building2;
+  if (account.fleetRoleKey === "maintainer") return Wrench;
+  if (account.fleetRoleKey === "distributor") return Package;
   return Truck;
 }
 
 function getBadgeStyle(account: DemoAccount) {
-  if (account.role === "consumer")
+  if (account.role === "shelter_recipient")
     return "border-sky-800 bg-sky-950 text-sky-300";
-  if (account.role === "supplier")
+  if (account.role === "volunteer_donor")
     return "border-amber-800 bg-amber-950 text-amber-300";
-  if (account.workerType === "Maintainer")
+  if (account.fleetRoleKey === "maintainer")
     return "border-violet-800 bg-violet-950 text-violet-300";
-  if (account.workerType === "Distributor")
+  if (account.fleetRoleKey === "distributor")
     return "border-cyan-800 bg-cyan-950 text-cyan-300";
   return "border-emerald-800 bg-emerald-950 text-emerald-300";
 }
@@ -57,7 +57,7 @@ export function DemoAccountsDrawer({ onAutoFill }: DemoAccountsDrawerProps) {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen]);
 
-  const workerAccounts = DEMO_ACCOUNTS.filter((a) => a.category === "worker");
+  const workerAccounts = DEMO_ACCOUNTS.filter((a) => a.category === "fleet");
   const portalAccounts = DEMO_ACCOUNTS.filter((a) => a.category === "portal");
 
   const handleCopy = async (account: DemoAccount) => {
@@ -208,7 +208,7 @@ export function DemoAccountsDrawer({ onAutoFill }: DemoAccountsDrawerProps) {
                 <section>
                   <div className="mb-2 flex items-center justify-between px-1">
                     <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                      Default Worker Roles
+                      Fleet Operations Roles
                     </h3>
                     <span className="font-mono text-[10px] text-emerald-400">3</span>
                   </div>
@@ -218,7 +218,7 @@ export function DemoAccountsDrawer({ onAutoFill }: DemoAccountsDrawerProps) {
                 <section>
                   <div className="mb-2 flex items-center justify-between px-1">
                     <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
-                      Sample Accounts
+                      Shelter &amp; Volunteer Hub
                     </h3>
                     <span className="font-mono text-[10px] text-sky-400">2</span>
                   </div>

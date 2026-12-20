@@ -1,22 +1,24 @@
 import { NextResponse } from "next/server";
-import { getSessionFromCookies } from "@/lib/auth";
-import { findCompanyById, getApiModeStatus } from "@/lib/data";
+import { getSupabaseUser } from "@/lib/auth";
 
 export async function GET() {
-  const session = await getSessionFromCookies();
-  if (!session) {
+  const user = await getSupabaseUser();
+  if (!user) {
     return NextResponse.json({ user: null }, { status: 401 });
   }
 
-  const company = await findCompanyById(session.companyId);
-  const apiStatus = await getApiModeStatus();
-
   return NextResponse.json({
     user: {
-      ...session,
-      companyName: company?.name ?? session.companyName,
-      companyCode: session.role === "supplier" ? company?.company_code : undefined,
+      ...user,
+      companyName: user.companyName,
+      companyCode: user.role === "volunteer_donor" ? user.companyCode : undefined,
     },
-    apiStatus,
+    apiStatus: {
+      database: "postgres",
+      weather: "demo",
+      gemini: "demo",
+      maps: "demo",
+      awsSync: "demo",
+    },
   });
 }

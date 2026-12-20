@@ -30,9 +30,7 @@ export function AiChatbotWidget({
     {
       id: "welcome",
       sender: "assistant",
-      text: `Hi! I'm your Amazon Goods Services AI Assistant for ${companyName} (${role}${
-        workerType ? ` — ${workerType}` : ""
-      }). Ask me about low stock, active orders, winter weather, or route rerouting.`,
+      text: `Hi! I'm your Amazon Relief Operations (ARO) AI Assistant for ${companyName}. Ask me about blanket bundle stock, shelter requests, winter weather, or corridor rerouting.`,
       isDemoMode: !geminiLive,
     },
   ]);
@@ -103,7 +101,7 @@ export function AiChatbotWidget({
                 <Bot className="h-4 w-4" />
               </div>
               <div>
-                <p className="text-xs font-bold text-white">AGS Gemini Assistant</p>
+                <p className="text-xs font-bold text-white">ARO Gemini Assistant</p>
                 <p className="text-[10px] text-sky-300">
                   {geminiLive ? "Live Gemini API" : "Demo Mode (Add GEMINI_API_KEY in .env)"}
                 </p>

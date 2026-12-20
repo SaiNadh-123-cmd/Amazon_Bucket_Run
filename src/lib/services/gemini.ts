@@ -1,5 +1,6 @@
 import type {
   PredictiveInsight,
+  ProblemIntent,
   ReroutePlan,
   WeatherAdvisory,
 } from "@/types/domain";
@@ -45,11 +46,11 @@ export async function generateChatReply(params: {
   contextSummary: string;
 }): Promise<{ reply: string; isDemoMode: boolean }> {
   const systemPrompt = [
-    `You are the Amazon Goods Services AI Logistics Assistant.`,
+    `You are the Amazon Relief Operations (ARO) AI Logistics Assistant.`,
     `Logged-in user role: ${params.role}${params.workerType ? ` (${params.workerType})` : ""}.`,
-    `Company: ${params.companyName}.`,
+    `Organization / Hub: ${params.companyName}.`,
     `Live dashboard snapshot: ${params.contextSummary}`,
-    `Respond concisely, accurately, and practically in 2-5 short sentences. Focus on winter logistics, routing, stock, tasks, or safety.`,
+    `Respond concisely, accurately, and practically in 2-5 short sentences. Focus on winter relief logistics, blanket bundle intake, shelter distribution, routing, or fleet safety.`,
     `User question: ${params.message}`,
   ].join("\n");
 
@@ -178,4 +179,139 @@ export async function generatePredictiveInsights(params: {
       isDemoMode: !isGeminiLive(),
     },
   ];
+}
+
+export interface AnalyzedProblem {
+  intent: ProblemIntent;
+  title: string;
+  summary: string;
+  severity: "info" | "warning" | "critical";
+  reply: string;
+  isDemoMode: boolean;
+}
+
+export async function analyzeProblemReport(params: {
+  message: string;
+  history: { sender: "user" | "assistant"; text: string }[];
+  role: string;
+  workerType?: string | null;
+  companyName: string;
+  contextSummary: string;
+}): Promise<AnalyzedProblem> {
+  const historyText = params.history
+    .slice(-6)
+    .map((m) => `${m.sender.toUpperCase()}: ${m.text}`)
+    .join("\n");
+
+  const prompt = [
+    `You are the Amazon Relief Operations (ARO) Incident Triage AI.`,
+    `User role: ${params.role}${params.workerType ? ` (${params.workerType})` : ""}, Hub: ${params.companyName}.`,
+    `Context: ${params.contextSummary}`,
+    `Recent conversation:\n${historyText}`,
+    `New user message: ${params.message}`,
+    `Classify into one intent: "route_blocked" (road closure, snowstorm, ice, traffic blockage, weather reroute needed), "vehicle_repair" (truck breakdown, chains, heater failure, engine/tire/equipment repair), "general_escalation" (delayed pickup, damaged crate, missing item, consumer complaint, general incident), or "inquiry" (just asking a question without reporting an incident).`,
+    `Respond ONLY with valid JSON (no markdown fences): {"intent":"...","severity":"info|warning|critical","title":"short title","summary":"1 sentence incident summary","reply":"helpful 2-sentence operations response"}`,
+  ].join("\n");
+
+  const raw = await callGeminiText(prompt);
+  if (raw) {
+    try {
+      const cleaned = raw.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
+      const parsed = JSON.parse(cleaned) as Partial<AnalyzedProblem>;
+      if (
+        parsed.intent &&
+        ["route_blocked", "vehicle_repair", "general_escalation", "inquiry"].includes(
+          parsed.intent
+        )
+      ) {
+        return {
+          intent: parsed.intent as ProblemIntent,
+          title: parsed.title?.trim() || "Operations Incident Logged",
+          summary: parsed.summary?.trim() || params.message,
+          severity:
+            parsed.severity === "critical" || parsed.severity === "warning"
+              ? parsed.severity
+              : "info",
+          reply: parsed.reply?.trim() || "Incident triaged and logged.",
+          isDemoMode: false,
+        };
+      }
+    } catch {
+      // Fall through to deterministic classifier
+    }
+  }
+
+  const q = params.message.toLowerCase();
+  if (
+    q.includes("block") ||
+    q.includes("road") ||
+    q.includes("snow") ||
+    q.includes("ice") ||
+    q.includes("weather") ||
+    q.includes("hazard") ||
+    q.includes("closure") ||
+    q.includes("reroute")
+  ) {
+    return {
+      intent: "route_blocked",
+      title: "Route Hazard & Alternate Reroute Triggered",
+      summary: params.message,
+      severity: "warning",
+      reply:
+        "I detected a road/weather hazard and requested an alternate Geoapify route. Affected parties in your company have been alerted.",
+      isDemoMode: true,
+    };
+  }
+
+  if (
+    q.includes("truck") ||
+    q.includes("vehicle") ||
+    q.includes("repair") ||
+    q.includes("break") ||
+    q.includes("engine") ||
+    q.includes("tire") ||
+    q.includes("chain") ||
+    q.includes("heater") ||
+    q.includes("maintenance")
+  ) {
+    return {
+      intent: "vehicle_repair",
+      title: "Equipment / Vehicle Maintenance Escalation",
+      summary: params.message,
+      severity: "critical",
+      reply:
+        "I flagged the vehicle for maintenance, created a repair ticket for your Maintainer queue, and notified the Supplier panel.",
+      isDemoMode: true,
+    };
+  }
+
+  if (
+    q.includes("delay") ||
+    q.includes("late") ||
+    q.includes("missing") ||
+    q.includes("damage") ||
+    q.includes("issue") ||
+    q.includes("problem") ||
+    q.includes("help") ||
+    q.includes("report")
+  ) {
+    return {
+      intent: "general_escalation",
+      title: "Operations Incident Escalation",
+      summary: params.message,
+      severity: "warning",
+      reply:
+        "Your incident has been logged and escalated to your company's notification center for immediate follow-up.",
+      isDemoMode: true,
+    };
+  }
+
+  return {
+    intent: "inquiry",
+    title: "Operations Assistant",
+    summary: params.message,
+    severity: "info",
+    reply: `I'm monitoring ${params.companyName} (${params.contextSummary}). Describe any blocked road, vehicle issue, or delivery problem and I will automatically dispatch the right workflow.`,
+    isDemoMode: true,
+  };
 }

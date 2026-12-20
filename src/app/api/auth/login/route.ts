@@ -1,13 +1,9 @@
-import bcrypt from "bcryptjs";
 import { NextResponse } from "next/server";
 import {
-  SESSION_COOKIE_NAME,
+  signInWithSupabase,
   getDashboardPathForRole,
-  signSessionToken,
 } from "@/lib/auth";
-import { findUserByEmail } from "@/lib/data";
-import { syncEventToAwsBackend } from "@/lib/services/aws-sync";
-import type { Role, SessionUser } from "@/types/domain";
+import type { Role } from "@/types/domain";
 
 export async function POST(req: Request) {
   try {
@@ -23,21 +19,15 @@ export async function POST(req: Request) {
       );
     }
 
-    const user = await findUserByEmail(email);
-    if (!user) {
+    const result = await signInWithSupabase(email, password);
+    if (result.error || !result.user) {
       return NextResponse.json(
-        { error: "Invalid email or password." },
+        { error: result.error ?? "Invalid email or password." },
         { status: 401 }
       );
     }
 
-    const valid = await bcrypt.compare(password, user.password_hash);
-    if (!valid) {
-      return NextResponse.json(
-        { error: "Invalid email or password." },
-        { status: 401 }
-      );
-    }
+    const user = result.user;
 
     if (selectedRole && user.role !== selectedRole) {
       return NextResponse.json(
@@ -50,36 +40,14 @@ export async function POST(req: Request) {
       );
     }
 
-    const sessionUser: SessionUser = {
-      id: user.id,
-      fullName: user.full_name,
-      email: user.email,
-      role: user.role,
-      workerType: user.worker_type,
-      companyId: user.company_id,
-      companyName: user.company_name,
-    };
-
-    const token = await signSessionToken(sessionUser);
-    const redirectTo = getDashboardPathForRole(user.role);
-
-    void syncEventToAwsBackend("user_login", {
-      userId: user.id,
-      role: user.role,
-      companyId: user.company_id,
-    });
+    const redirectTo = result.redirectTo ?? getDashboardPathForRole(user.role);
 
     const res = NextResponse.json({
-      user: { ...sessionUser, companyCode: user.role === "supplier" ? user.company_code : undefined },
+      user: {
+        ...user,
+        companyCode: user.role === "volunteer_donor" ? user.companyCode : undefined,
+      },
       redirectTo,
-    });
-
-    res.cookies.set(SESSION_COOKIE_NAME, token, {
-      httpOnly: true,
-      sameSite: "lax",
-      secure: process.env.NODE_ENV === "production",
-      path: "/",
-      maxAge: 60 * 60 * 24,
     });
 
     return res;

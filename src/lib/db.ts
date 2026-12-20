@@ -18,11 +18,16 @@ export function getPgPool(): Pool | null {
   if (!url) return null;
 
   if (!globalThis.__agsPgPool) {
+    const isLocal =
+      url.includes("localhost") ||
+      url.includes("127.0.0.1") ||
+      url.includes("sslmode=disable");
     globalThis.__agsPgPool = new Pool({
       connectionString: url,
       max: 10,
       idleTimeoutMillis: 30_000,
-      connectionTimeoutMillis: 2_500,
+      connectionTimeoutMillis: 3_500,
+      ...(isLocal ? {} : { ssl: { rejectUnauthorized: false } }),
     });
   }
   return globalThis.__agsPgPool;

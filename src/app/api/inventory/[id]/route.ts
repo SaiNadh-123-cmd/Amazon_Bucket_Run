@@ -7,7 +7,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   const session = await getSessionFromCookies();
-  if (!session || (session.role !== "supplier" && session.workerType !== "distributor")) {
+  if (!session || (session.role !== "volunteer_donor" && session.workerType !== "distributor")) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   try {

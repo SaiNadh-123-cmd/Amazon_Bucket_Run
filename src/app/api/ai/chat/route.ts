@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionFromCookies } from "@/lib/auth";
-import { listFleet, listInventory, listOrders, listTasks } from "@/lib/data";
+import { listFleet, listInventory, listReliefRequests, listTasks } from "@/lib/data";
 import { generateChatReply } from "@/lib/services/gemini";
 
 export async function POST(req: Request) {
@@ -14,19 +14,19 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Message is required." }, { status: 400 });
     }
 
-    const [inventory, orders, tasks, fleet] = await Promise.all([
+    const [inventory, requests, tasks, fleet] = await Promise.all([
       listInventory(session.companyId),
-      listOrders(session.companyId),
+      listReliefRequests(session.companyId),
       listTasks(session.companyId),
       listFleet(session.companyId),
     ]);
 
     const lowStock = inventory.filter((i) => i.status !== "In Stock").length;
-    const activeOrders = orders.filter((o) => o.status !== "Delivered").length;
+    const activeRequests = requests.filter((o) => o.status !== "delivered").length;
     const openTasks = tasks.filter((t) => t.status !== "Completed").length;
     const maintVehicles = fleet.filter((v) => v.status === "In Maintenance").length;
 
-    const contextSummary = `${activeOrders} active order(s), ${lowStock} low/out-of-stock SKU(s), ${openTasks} open task(s), ${maintVehicles} vehicle(s) in maintenance.`;
+    const contextSummary = `${activeRequests} active request(s), ${lowStock} low/out-of-stock SKU(s), ${openTasks} open task(s), ${maintVehicles} vehicle(s) in maintenance.`;
 
     const result = await generateChatReply({
       message,

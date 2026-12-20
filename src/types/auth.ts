@@ -1,14 +1,17 @@
-export type UserRole = "consumer" | "supplier" | "worker";
+export type UserRole = "shelter_recipient" | "volunteer_donor" | "fleet_operator";
 
-export type WorkerType = "Driver" | "Maintainer" | "Distributor";
+export type FleetRoleLabel = "Driver" | "Maintainer" | "Distributor";
+
+export type FleetRoleKey = "driver" | "maintainer" | "distributor";
 
 export interface DemoAccount {
   id: string;
   label: string;
-  category: "worker" | "portal";
+  category: "fleet" | "portal";
   role: UserRole;
-  workerType?: WorkerType;
-  companyName?: string;
+  fleetRoleKey?: FleetRoleKey;
+  fleetRoleLabel?: FleetRoleLabel;
+  orgName?: string;
   fullName: string;
   email: string;
   password: string;

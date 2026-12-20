@@ -1,24 +1,24 @@
-import type { DemoAccount, UserRole, WorkerType } from "@/types/auth";
+import type { DemoAccount, FleetRoleKey, FleetRoleLabel, UserRole } from "@/types/auth";
 
-export const WORKER_TYPES: {
-  value: WorkerType;
-  label: string;
+export const FLEET_ROLES: {
+  key: FleetRoleKey;
+  label: FleetRoleLabel;
   summary: string;
 }[] = [
   {
-    value: "Driver",
+    key: "driver",
     label: "Driver",
-    summary: "Fleet transit & last-mile delivery",
+    summary: "Corridor routing, active deliveries & return transit",
   },
   {
-    value: "Maintainer",
+    key: "maintainer",
     label: "Maintainer",
-    summary: "Vehicle diagnostics & winter upkeep",
+    summary: "Truck health, winterization & repair tickets",
   },
   {
-    value: "Distributor",
+    key: "distributor",
     label: "Distributor",
-    summary: "Crate staging & dispatch handoffs",
+    summary: "Blanket bundle kitting, staging & loadouts",
   },
 ];
 
@@ -26,61 +26,64 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
   {
     id: "demo-driver",
     label: "Driver Account",
-    category: "worker",
-    role: "worker",
-    workerType: "Driver",
+    category: "fleet",
+    role: "fleet_operator",
+    fleetRoleKey: "driver",
+    fleetRoleLabel: "Driver",
     fullName: "Elena Vance",
-    email: "driver.demo@amazongoods.io",
-    password: "GoodsRun!2026",
+    email: "driver.demo@amazonrelief.org",
+    password: "ReliefRun!2026",
     badge: "Driver",
-    description: "Assigned route pickups, live ETA telemetry & AI rerouting.",
+    description: "Online shift dispatch, live routes & AI rerouting.",
   },
   {
     id: "demo-maintainer",
     label: "Maintainer Account",
-    category: "worker",
-    role: "worker",
-    workerType: "Maintainer",
+    category: "fleet",
+    role: "fleet_operator",
+    fleetRoleKey: "maintainer",
+    fleetRoleLabel: "Maintainer",
     fullName: "Marcus Sterling",
-    email: "maintainer.demo@amazongoods.io",
-    password: "GoodsRun!2026",
+    email: "maintainer.demo@amazonrelief.org",
+    password: "ReliefRun!2026",
     badge: "Maintainer",
-    description: "Fleet cold-weather diagnostics & depot maintenance queues.",
+    description: "5-truck fleet readiness, winter checks & repair tickets.",
   },
   {
     id: "demo-distributor",
     label: "Distributor Account",
-    category: "worker",
-    role: "worker",
-    workerType: "Distributor",
+    category: "fleet",
+    role: "fleet_operator",
+    fleetRoleKey: "distributor",
+    fleetRoleLabel: "Distributor",
     fullName: "Priya Nair",
-    email: "distributor.demo@amazongoods.io",
-    password: "GoodsRun!2026",
+    email: "distributor.demo@amazonrelief.org",
+    password: "ReliefRun!2026",
     badge: "Distributor",
-    description: "Supply staging, inventory checks & outbound handoffs.",
+    description: "Bundle staging, stock allocation & loadout confirmation.",
   },
   {
-    id: "demo-consumer",
-    label: "Consumer Sample",
+    id: "demo-shelter",
+    label: "Partner Shelter Sample",
     category: "portal",
-    role: "consumer",
+    role: "shelter_recipient",
     fullName: "Daniel Brooks",
-    email: "consumer.demo@amazongoods.io",
-    password: "GoodsRun!2026",
-    badge: "Consumer",
-    description: "Track orders, browse suppliers & live arrival ETAs.",
+    email: "shelter.demo@amazonrelief.org",
+    password: "ReliefRun!2026",
+    badge: "Partner Shelter",
+    description: "AI relief request console, live GPS tracker & receipt acceptance.",
   },
   {
-    id: "demo-supplier",
-    label: "Supplier Sample",
+    id: "demo-hub",
+    label: "Volunteer Hub Sample",
     category: "portal",
-    role: "supplier",
-    companyName: "NorthRidge Logistics Co.",
+    role: "volunteer_donor",
+    orgName: "ARO",
     fullName: "Hannah Lindqvist",
-    email: "supplier.demo@amazongoods.io",
-    password: "GoodsRun!2026",
-    badge: "Supplier",
-    description: "Predictive demand insights, task assignment & AI alerts.",
+    email: "hub.demo@amazonrelief.org",
+    password: "ReliefRun!2026",
+    badge: "Volunteer Hub",
+    description: "Approve requests, manage 5-truck fleet, CSV onboarding & forecasts.",
   },
 ];
 
@@ -88,29 +91,33 @@ export const ROLE_META: Record<
   UserRole,
   {
     label: string;
+    shortLabel: string;
     portalName: string;
     accentText: string;
     accentBorder: string;
     accentBg: string;
   }
 > = {
-  consumer: {
-    label: "Consumer",
-    portalName: "Consumer Access",
+  shelter_recipient: {
+    label: "Partner Shelter",
+    shortLabel: "Partner Shelter",
+    portalName: "Partner Shelter Console",
     accentText: "text-sky-300",
     accentBorder: "border-sky-400/50",
     accentBg: "bg-sky-500/15",
   },
-  supplier: {
-    label: "Supplier",
-    portalName: "Supplier Access",
+  volunteer_donor: {
+    label: "Volunteer Hub",
+    shortLabel: "Volunteer Hub",
+    portalName: "Volunteer Hub Console",
     accentText: "text-amber-300",
     accentBorder: "border-amber-400/50",
     accentBg: "bg-amber-500/15",
   },
-  worker: {
-    label: "Worker",
-    portalName: "Worker Access",
+  fleet_operator: {
+    label: "Driver / Fleet",
+    shortLabel: "Fleet",
+    portalName: "Fleet Operations Console",
     accentText: "text-emerald-300",
     accentBorder: "border-emerald-400/50",
     accentBg: "bg-emerald-500/15",

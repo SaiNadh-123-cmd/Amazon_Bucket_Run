@@ -61,16 +61,16 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 : Info;
             const styles =
               toast.variant === "success"
-                ? "border-emerald-200/50 bg-emerald-50 text-emerald-800"
+                ? "border-emerald-400/50 bg-[#06232a] text-emerald-100"
                 : toast.variant === "error"
-                ? "border-rose-200/50 bg-rose-50 text-rose-800"
-                : "border-blue-200/50 bg-blue-50 text-blue-800";
+                ? "border-rose-400/50 bg-[#2a0c18] text-rose-100"
+                : "border-sky-400/45 bg-[#07162a] text-sky-100";
             const iconColor =
               toast.variant === "success"
-                ? "text-emerald-500"
+                ? "text-emerald-400"
                 : toast.variant === "error"
-                ? "text-rose-500"
-                : "text-blue-500";
+                ? "text-rose-400"
+                : "text-sky-400";
 
             return (
               <motion.div
@@ -79,13 +79,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: 8, scale: 0.96 }}
                 transition={{ duration: 0.22, ease: "easeOut" }}
-                className={`pointer-events-auto flex items-start gap-3 rounded-xl border p-3.5 shadow-xl backdrop-blur-xl ${styles}`}
+                className={`pointer-events-auto flex items-start gap-3 rounded-xl border p-3.5 shadow-2xl ${styles}`}
               >
                 <Icon className={`mt-0.5 h-[18px] w-[18px] shrink-0 ${iconColor}`} />
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold leading-snug">{toast.title}</p>
                   {toast.description && (
-                    <p className="mt-0.5 text-xs leading-relaxed text-slate-600/90">
+                    <p className="mt-0.5 text-xs leading-relaxed text-slate-300">
                       {toast.description}
                     </p>
                   )}

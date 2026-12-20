@@ -14,7 +14,6 @@ import {
   Loader2,
   Lock,
   Mail,
-  PackageSearch,
   Plus,
   RefreshCw,
   Truck,
@@ -22,8 +21,8 @@ import {
 } from "lucide-react";
 import { CardSnowCap } from "@/components/SnowAccumulation";
 import { useToast } from "@/components/ToastProvider";
-import { WORKER_TYPES } from "@/lib/demo-accounts";
-import type { DemoAccount, UserRole, WorkerType } from "@/types/auth";
+import { FLEET_ROLES } from "@/lib/demo-accounts";
+import type { DemoAccount, FleetRoleKey, UserRole } from "@/types/auth";
 import type { PublicCompany } from "@/types/domain";
 
 export type AuthMode = "signin" | "signup";
@@ -33,8 +32,8 @@ interface AuthCardProps {
   onModeChange: (mode: AuthMode) => void;
   role: UserRole;
   onRoleChange: (role: UserRole) => void;
-  workerType: WorkerType;
-  onWorkerTypeChange: (type: WorkerType) => void;
+  fleetRoleKey: FleetRoleKey;
+  onFleetRoleChange: (key: FleetRoleKey) => void;
   email: string;
   onEmailChange: (value: string) => void;
   password: string;
@@ -51,17 +50,16 @@ interface FieldErrors {
   companyCode?: string;
   newCompanyName?: string;
   newCompanyCode?: string;
-  workerType?: string;
+  fleetRole?: string;
 }
 
 const ROLE_OPTIONS: {
   id: UserRole;
   label: string;
-  icon: typeof PackageSearch;
 }[] = [
-  { id: "consumer", label: "Consumer", icon: PackageSearch },
-  { id: "supplier", label: "Supplier", icon: Building2 },
-  { id: "worker", label: "Worker", icon: Truck },
+  { id: "shelter_recipient", label: "Partner Shelter" },
+  { id: "volunteer_donor", label: "Volunteer Hub" },
+  { id: "fleet_operator", label: "Driver / Fleet" },
 ];
 
 function randomSixDigitCode(): string {
@@ -73,8 +71,8 @@ export function AuthCard({
   onModeChange,
   role,
   onRoleChange,
-  workerType,
-  onWorkerTypeChange,
+  fleetRoleKey,
+  onFleetRoleChange,
   email,
   onEmailChange,
   password,
@@ -89,20 +87,19 @@ export function AuthCard({
   const [companyMenuOpen, setCompanyMenuOpen] = useState(false);
   const [companyCode, setCompanyCode] = useState("");
 
-  // Supplier-only "+ Add New Company / Supplier" toggle
   const [addNewCompany, setAddNewCompany] = useState(false);
   const [newCompanyName, setNewCompanyName] = useState("");
   const [newCompanyCode, setNewCompanyCode] = useState("");
 
   const [showPassword, setShowPassword] = useState(false);
-  const [workerMenuOpen, setWorkerMenuOpen] = useState(false);
+  const [fleetMenuOpen, setFleetMenuOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [submitAlert, setSubmitAlert] = useState<string | null>(null);
 
-  const selectedWorkerMeta =
-    WORKER_TYPES.find((item) => item.value === workerType) ?? WORKER_TYPES[0];
+  const selectedFleetMeta =
+    FLEET_ROLES.find((item) => item.key === fleetRoleKey) ?? FLEET_ROLES[0];
   const selectedCompany =
     companies.find((c) => c.id === selectedCompanyId) ?? companies[0] ?? null;
 
@@ -118,7 +115,7 @@ export function AuthCard({
         }
       })
       .catch(() => {
-        // Keep empty gracefully if request fails transiently
+        // Keep empty gracefully
       });
     return () => {
       active = false;
@@ -139,7 +136,7 @@ export function AuthCard({
     setErrors({});
     setInlineError(null);
     setSubmitAlert(null);
-    setWorkerMenuOpen(false);
+    setFleetMenuOpen(false);
     setCompanyMenuOpen(false);
     if (next === "signin") setAddNewCompany(false);
   };
@@ -153,27 +150,27 @@ export function AuthCard({
         next.fullName = "Full name is required.";
       }
 
-      if (role === "supplier" && addNewCompany) {
+      if (role === "volunteer_donor" && addNewCompany) {
         if (!newCompanyName.trim() || newCompanyName.trim().length < 2) {
-          next.newCompanyName = "Company name is required.";
+          next.newCompanyName = "Civic Donation Hub name is required.";
         }
         if (!/^\d{6}$/.test(newCompanyCode.trim())) {
           next.newCompanyCode = "Enter or generate a 6-digit code.";
         }
-      } else if (role === "worker") {
+      } else if (role === "fleet_operator") {
         if (!companyCode.trim()) {
-          next.companyCode = "Required to join your fleet (AGS demo: 988573).";
+          next.companyCode = "Required to join your fleet (ARO demo: 988573).";
         } else if (!/^\d{6}$/.test(companyCode.trim())) {
-          next.companyCode = "Company code must be 6 digits.";
+          next.companyCode = "Organization code must be 6 digits.";
         }
       } else {
         if (!selectedCompany?.id) {
-          next.companyId = "Select a registered company.";
+          next.companyId = "Select a registered hub/organization.";
         }
         if (!companyCode.trim()) {
-          next.companyCode = "Enter the 6-digit company code (AGS: 988573).";
+          next.companyCode = "Enter the 6-digit hub code (ARO: 988573).";
         } else if (!/^\d{6}$/.test(companyCode.trim())) {
-          next.companyCode = "Company code must be 6 digits.";
+          next.companyCode = "Organization code must be 6 digits.";
         }
       }
     }
@@ -200,7 +197,7 @@ export function AuthCard({
 
     setInlineError(null);
     setSubmitAlert(null);
-    setWorkerMenuOpen(false);
+    setFleetMenuOpen(false);
     setCompanyMenuOpen(false);
 
     if (!validate()) {
@@ -224,12 +221,21 @@ export function AuthCard({
               email: email.trim(),
               password,
               role,
-              workerType: role === "worker" ? workerType.toLowerCase() : undefined,
-              companyId: role !== "worker" && !addNewCompany ? selectedCompany?.id : undefined,
+              workerType: role === "fleet_operator" ? fleetRoleKey : undefined,
+              companyId:
+                role !== "fleet_operator" && !addNewCompany
+                  ? selectedCompany?.id
+                  : undefined,
               companyCode: !addNewCompany ? companyCode.trim() : undefined,
-              isNewCompany: role === "supplier" && addNewCompany,
-              newCompanyName: role === "supplier" && addNewCompany ? newCompanyName.trim() : undefined,
-              newCompanyCode: role === "supplier" && addNewCompany ? newCompanyCode.trim() : undefined,
+              isNewCompany: role === "volunteer_donor" && addNewCompany,
+              newCompanyName:
+                role === "volunteer_donor" && addNewCompany
+                  ? newCompanyName.trim()
+                  : undefined,
+              newCompanyCode:
+                role === "volunteer_donor" && addNewCompany
+                  ? newCompanyCode.trim()
+                  : undefined,
             };
 
       const res = await fetch(endpoint, {
@@ -250,9 +256,11 @@ export function AuthCard({
       }
 
       const roleLabel =
-        role === "worker"
-          ? `Worker (${workerType})`
-          : role.charAt(0).toUpperCase() + role.slice(1);
+        role === "fleet_operator"
+          ? selectedFleetMeta.label
+          : role === "volunteer_donor"
+          ? "Volunteer Operations"
+          : "Partner Shelter";
 
       const successMsg = data.createdCompany
         ? `Registered ${data.createdCompany.name} (Code: ${data.createdCompany.companyCode}). Redirecting...`
@@ -261,11 +269,11 @@ export function AuthCard({
       setSubmitAlert(successMsg);
       showToast({
         variant: "success",
-        title: mode === "signin" ? "Welcome back" : "Account ready",
+        title: mode === "signin" ? "Welcome to ARO" : "Account ready",
         description: successMsg,
       });
 
-      router.push(data.redirectTo || `/dashboard/${role}`);
+      router.push(data.redirectTo || "/dashboard/shelter");
       router.refresh();
     } catch {
       const msg = "Network error while contacting the server. Please try again.";
@@ -276,6 +284,13 @@ export function AuthCard({
     }
   };
 
+  const activeRoleButtonText =
+    role === "shelter_recipient"
+      ? "Partner Shelter"
+      : role === "volunteer_donor"
+      ? "Volunteer Hub"
+      : "Fleet";
+
   return (
     <motion.div
       initial={{ opacity: 0, y: 18, scale: 0.985 }}
@@ -283,24 +298,21 @@ export function AuthCard({
       transition={{ duration: 0.45, ease: "easeOut" }}
       className="auth-glass-card rounded-2xl p-6 sm:p-7"
     >
-      {/* Top accent bar */}
       <div className="auth-top-bar" aria-hidden="true"></div>
-
-      {/* Static snow cap resting on the top border of the centered card */}
       <CardSnowCap />
 
-      {/* Compact Mobile Theme Logo Header */}
+      {/* Mobile Header */}
       <div className="lg:hidden flex items-center gap-3 mb-4 pb-3 border-b border-sky-500/20">
         <div className="showcase-logo-card w-14 h-14 rounded-xl flex items-center justify-center p-1 shrink-0 overflow-hidden">
           <img
             src="/images/ags-logo.png"
-            alt="Amazon Goods Services Logo"
+            alt="Amazon Relief Operations Logo"
             className="w-full h-full object-contain rounded-lg bg-white p-0.5"
           />
         </div>
         <div>
-          <div className="text-sm font-bold text-white">Amazon Goods Services</div>
-          <div className="text-xs text-[#38bdf8]">Logistics &amp; Fleet Portal</div>
+          <div className="text-sm font-bold text-white">Amazon Relief Operations</div>
+          <div className="text-xs text-[#38bdf8]">Winter Relief &amp; Blanket Run</div>
         </div>
       </div>
 
@@ -308,19 +320,18 @@ export function AuthCard({
       <div className="space-y-1 mb-4">
         <div className="flex items-center gap-2 text-[11px] tracking-widest uppercase font-semibold text-sky-400">
           <span className="w-1.5 h-1.5 rounded-full bg-sky-400"></span>
-          <span>AMAZON GOODS SERVICES // LOGISTICS PORTAL</span>
+          <span>AMAZON RELIEF OPERATIONS // BLANKET RUN</span>
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-white">
           {mode === "signin" ? "Welcome back" : "Create account"}
         </h1>
-        <p className="text-xs sm:text-sm text-slate-300">
-          {mode === "signin"
-            ? "Sign in to access your logistics control plane"
-            : "Join your company fleet or register a new supplier"}
+        <p className="text-xs text-slate-300 leading-relaxed">
+          Emergency winter relief logistics — coordinating blanket bundle intake,
+          shelter distribution, and AI-assisted severe-weather corridor routing.
         </p>
       </div>
 
-      {/* Role Switcher Tabs (Consumer / Supplier / Worker) */}
+      {/* Role Switcher Tabs */}
       <div
         className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-[#061224] border border-sky-500/30 mb-4"
         role="tablist"
@@ -339,14 +350,12 @@ export function AuthCard({
                 setErrors({});
                 setInlineError(null);
                 setSubmitAlert(null);
-                setWorkerMenuOpen(false);
+                setFleetMenuOpen(false);
                 setCompanyMenuOpen(false);
-                if (option.id !== "supplier") setAddNewCompany(false);
+                if (option.id !== "volunteer_donor") setAddNewCompany(false);
               }}
-              className={`py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-                selected
-                  ? "text-white bg-[#007CC3]"
-                  : "text-slate-400 hover:text-white"
+              className={`py-1.5 px-1 rounded-lg text-[11px] font-semibold transition-colors truncate ${
+                selected ? "text-white bg-[#007CC3]" : "text-slate-400 hover:text-white"
               }`}
             >
               {option.label}
@@ -355,7 +364,6 @@ export function AuthCard({
         })}
       </div>
 
-      {/* Inline Error Banner */}
       {inlineError && (
         <div
           role="alert"
@@ -365,9 +373,7 @@ export function AuthCard({
         </div>
       )}
 
-      {/* Form */}
       <form onSubmit={handleSubmit} noValidate className="space-y-3">
-        {/* Dynamic Create Account Fields */}
         {mode === "signup" && (
           <>
             <div className="space-y-1">
@@ -399,58 +405,57 @@ export function AuthCard({
               )}
             </div>
 
-            {/* Worker Type dropdown (solid opaque Blue Ice, z-50) */}
-            {role === "worker" && (
+            {role === "fleet_operator" && (
               <div className="space-y-1 relative z-40">
                 <label
-                  htmlFor="auth-worker-type"
+                  htmlFor="auth-fleet-role"
                   className="block text-xs uppercase tracking-wider font-semibold text-slate-200"
                 >
-                  Worker Type
+                  Fleet Role
                 </label>
                 <div className="relative w-full">
                   <button
-                    id="auth-worker-type"
+                    id="auth-fleet-role"
                     type="button"
                     aria-haspopup="listbox"
-                    aria-expanded={workerMenuOpen}
-                    onClick={() => setWorkerMenuOpen((prev) => !prev)}
+                    aria-expanded={fleetMenuOpen}
+                    onClick={() => setFleetMenuOpen((prev) => !prev)}
                     className={`auth-input w-full rounded-xl py-2.5 flex items-center justify-between pl-10 pr-3.5 text-left ${
-                      errors.workerType ? "auth-input-error" : ""
+                      errors.fleetRole ? "auth-input-error" : ""
                     }`}
                   >
                     <Truck className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-emerald-400" />
                     <span className="min-w-0 flex-1 truncate text-sm font-medium text-white">
-                      {selectedWorkerMeta.label}
+                      {selectedFleetMeta.label}
                     </span>
                     <ChevronDown
                       className={`h-4 w-4 shrink-0 text-sky-300 transition-transform duration-200 ${
-                        workerMenuOpen ? "rotate-180 text-sky-200" : ""
+                        fleetMenuOpen ? "rotate-180 text-sky-200" : ""
                       }`}
                     />
                   </button>
 
                   <AnimatePresence>
-                    {workerMenuOpen && (
+                    {fleetMenuOpen && (
                       <motion.ul
                         role="listbox"
-                        aria-label="Worker type options"
+                        aria-label="Fleet role options"
                         initial={{ opacity: 0, y: -4, scale: 0.98 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -4, scale: 0.98 }}
                         transition={{ duration: 0.14 }}
                         className="absolute top-full left-0 w-full mt-1 z-50 overflow-hidden rounded-xl border border-sky-400/50 bg-[#07182e] p-1.5 shadow-2xl"
                       >
-                        {WORKER_TYPES.map((type) => {
-                          const active = type.value === workerType;
+                        {FLEET_ROLES.map((item) => {
+                          const active = item.key === fleetRoleKey;
                           return (
-                            <li key={type.value} role="option" aria-selected={active}>
+                            <li key={item.key} role="option" aria-selected={active}>
                               <button
                                 type="button"
                                 onClick={() => {
-                                  onWorkerTypeChange(type.value);
-                                  clearError("workerType");
-                                  setWorkerMenuOpen(false);
+                                  onFleetRoleChange(item.key);
+                                  clearError("fleetRole");
+                                  setFleetMenuOpen(false);
                                 }}
                                 className={`flex w-full items-start justify-between gap-2 rounded-lg px-3 py-2 text-left transition ${
                                   active
@@ -460,14 +465,14 @@ export function AuthCard({
                               >
                                 <div>
                                   <p className="text-xs font-semibold text-white">
-                                    {type.label}
+                                    {item.label}
                                   </p>
                                   <p
                                     className={`mt-0.5 text-[11px] ${
                                       active ? "text-sky-100" : "text-slate-300"
                                     }`}
                                   >
-                                    {type.summary}
+                                    {item.summary}
                                   </p>
                                 </div>
                                 {active && (
@@ -484,11 +489,10 @@ export function AuthCard({
               </div>
             )}
 
-            {/* Supplier-only "+ Add New Company / Supplier" toggle */}
-            {role === "supplier" && (
+            {role === "volunteer_donor" && (
               <div className="flex items-center justify-between pt-0.5">
                 <span className="text-[11px] text-slate-300">
-                  {addNewCompany ? "Registering new company" : "Joining existing company"}
+                  {addNewCompany ? "Registering new Civic Hub" : "Joining existing hub"}
                 </span>
                 <button
                   type="button"
@@ -505,27 +509,26 @@ export function AuthCard({
                   className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-[#061224] px-2 py-1 text-[11px] font-semibold text-sky-300 transition hover:bg-[#0e2a4d] hover:text-white"
                 >
                   <Plus className="h-3 w-3" />
-                  {addNewCompany ? "Select Existing" : "Add New Company / Supplier"}
+                  {addNewCompany ? "Select Existing" : "Add New Civic Donation Hub"}
                 </button>
               </div>
             )}
 
-            {/* New Company Fields (Supplier only when toggled) */}
-            {role === "supplier" && addNewCompany ? (
+            {role === "volunteer_donor" && addNewCompany ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div className="space-y-1">
                   <label
                     htmlFor="auth-new-company"
                     className="block text-xs uppercase tracking-wider font-semibold text-amber-200"
                   >
-                    New Company Name
+                    New Hub Name
                   </label>
                   <div className="relative">
                     <Building2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-amber-400" />
                     <input
                       id="auth-new-company"
                       type="text"
-                      placeholder="NorthRidge Co."
+                      placeholder="Cascade Relief Hub"
                       value={newCompanyName}
                       onChange={(e) => {
                         setNewCompanyName(e.target.value);
@@ -548,7 +551,7 @@ export function AuthCard({
                     htmlFor="auth-new-company-code"
                     className="block text-xs uppercase tracking-wider font-semibold text-amber-200"
                   >
-                    6-Digit Code
+                    6-Digit Org Code
                   </label>
                   <div className="relative flex gap-1.5">
                     <div className="relative flex-1">
@@ -590,14 +593,13 @@ export function AuthCard({
               </div>
             ) : (
               <>
-                {/* Company Selector Dropdown (Consumer & Existing Supplier) */}
-                {role !== "worker" && (
+                {role !== "fleet_operator" && (
                   <div className="space-y-1 relative z-30">
                     <label
                       htmlFor="auth-company-select"
                       className="block text-xs uppercase tracking-wider font-semibold text-slate-200"
                     >
-                      Company
+                      Organization / Hub
                     </label>
                     <div className="relative w-full">
                       <button
@@ -612,7 +614,7 @@ export function AuthCard({
                       >
                         <Building2 className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-400" />
                         <span className="min-w-0 flex-1 truncate text-sm font-medium text-white">
-                          {selectedCompany?.name || "AGS"}
+                          {selectedCompany?.name || "ARO"}
                         </span>
                         <ChevronDown
                           className={`h-4 w-4 shrink-0 text-sky-300 transition-transform duration-200 ${
@@ -625,7 +627,7 @@ export function AuthCard({
                         {companyMenuOpen && (
                           <motion.ul
                             role="listbox"
-                            aria-label="Registered companies"
+                            aria-label="Registered organizations"
                             initial={{ opacity: 0, y: -4, scale: 0.98 }}
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, y: -4, scale: 0.98 }}
@@ -634,7 +636,7 @@ export function AuthCard({
                           >
                             {(companies.length > 0
                               ? companies
-                              : [{ id: "ags-fallback", name: "AGS", created_at: "" }]
+                              : [{ id: "aro-fallback", name: "ARO", created_at: "" }]
                             ).map((comp) => {
                               const active = comp.id === selectedCompany?.id;
                               return (
@@ -668,13 +670,12 @@ export function AuthCard({
                   </div>
                 )}
 
-                {/* Company Code Input (All non-new-company signups) */}
                 <div className="space-y-1">
                   <label
                     htmlFor="auth-company-code"
                     className="block text-xs uppercase tracking-wider font-semibold text-slate-200"
                   >
-                    Company Code {role === "worker" ? "(Required)" : ""}
+                    Org Code {role === "fleet_operator" ? "(Required)" : ""}
                   </label>
                   <div className="relative">
                     <Hash className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-400" />
@@ -683,7 +684,7 @@ export function AuthCard({
                       type="text"
                       inputMode="numeric"
                       maxLength={6}
-                      placeholder="Enter 6-digit code (AGS: 988573)"
+                      placeholder="Enter 6-digit code (ARO: 988573)"
                       value={companyCode}
                       onChange={(e) => {
                         setCompanyCode(e.target.value.replace(/\D/g, "").slice(0, 6));
@@ -703,7 +704,6 @@ export function AuthCard({
           </>
         )}
 
-        {/* Email */}
         <div className="space-y-1">
           <label
             htmlFor="auth-email"
@@ -717,7 +717,7 @@ export function AuthCard({
               id="auth-email"
               type="email"
               autoComplete="email"
-              placeholder="name@amazongoods.io"
+              placeholder="name@amazonrelief.org"
               value={email}
               onChange={(e) => {
                 onEmailChange(e.target.value);
@@ -733,7 +733,6 @@ export function AuthCard({
           )}
         </div>
 
-        {/* Password */}
         <div className="space-y-1">
           <label
             htmlFor="auth-password"
@@ -779,7 +778,6 @@ export function AuthCard({
           )}
         </div>
 
-        {/* Submit Button */}
         <button
           type="submit"
           disabled={isSubmitting}
@@ -796,11 +794,11 @@ export function AuthCard({
             <>
               <span id="signin-btn-text">
                 {mode === "signin"
-                  ? `Sign In as ${role.charAt(0).toUpperCase() + role.slice(1)}`
+                  ? `Sign In as ${activeRoleButtonText}`
                   : `Create ${
-                      role === "worker"
-                        ? `${workerType} Account`
-                        : `${role.charAt(0).toUpperCase() + role.slice(1)} Account`
+                      role === "fleet_operator"
+                        ? selectedFleetMeta.label
+                        : activeRoleButtonText
                     }`}
               </span>
               <ArrowRight className="h-4 w-4" />
@@ -808,37 +806,36 @@ export function AuthCard({
           )}
         </button>
 
-        {/* RBAC Roles Summary Box */}
+        {/* RBAC Roles Summary */}
         <div className="mt-3 p-3 rounded-xl bg-[#061224] border border-sky-500/30 space-y-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="font-mono text-[10px] tracking-wider uppercase text-sky-100 font-semibold">
-              RBAC ACCESS
+              ARO RELIEF PORTALS
             </span>
             <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-[#0e2d52] text-sky-300 border border-sky-400/40 font-semibold">
-              ISOLATED
+              RBAC
             </span>
           </div>
           <div className="grid grid-cols-3 gap-2 text-[11px] leading-snug text-slate-300">
             <div>
-              <span className="text-[#38bdf8] font-semibold">Consumer:</span> Track
-              orders
+              <span className="text-[#38bdf8] font-semibold">Shelters:</span> Request
+              bundles
             </div>
             <div>
-              <span className="text-amber-300 font-semibold">Supplier:</span> Stock
-              &amp; dispatch
+              <span className="text-amber-300 font-semibold">Volunteer Hub:</span>{" "}
+              Intake &amp; dispatch
             </div>
             <div>
-              <span className="text-emerald-400 font-semibold">Worker:</span> Fleet
-              &amp; routes
+              <span className="text-emerald-400 font-semibold">Fleet Ops:</span>{" "}
+              Transit &amp; winterize
             </div>
           </div>
         </div>
 
-        {/* Footer Mode Switch */}
         <p className="pt-1 text-center text-sm text-slate-300">
           {mode === "signin" ? (
             <>
-              New to Amazon Goods Services?{" "}
+              New to Amazon Relief Operations?{" "}
               <button
                 type="button"
                 onClick={() => switchMode("signup")}
@@ -862,7 +859,6 @@ export function AuthCard({
         </p>
       </form>
 
-      {/* Inline Confirmation Alert */}
       <AnimatePresence initial={false}>
         {submitAlert && (
           <motion.div

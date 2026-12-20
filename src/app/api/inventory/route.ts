@@ -11,7 +11,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const session = await getSessionFromCookies();
-  if (!session || session.role !== "supplier") {
+  if (!session || session.role !== "volunteer_donor") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   try {
@@ -19,7 +19,7 @@ export async function POST(req: Request) {
     const item = await upsertInventoryItem({
       companyId: session.companyId,
       name: String(body.name || ""),
-      category: String(body.category || "Winter Essentials"),
+      category: String(body.category || "Blanket Bundles"),
       quantity: Math.max(0, Number(body.quantity ?? 0)),
       minThreshold: Math.max(0, Number(body.minThreshold ?? 15)),
     });

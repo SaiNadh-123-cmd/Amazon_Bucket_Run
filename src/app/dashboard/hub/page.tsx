@@ -1,0 +1,787 @@
+"use client";
+
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  AlertTriangle,
+  Boxes,
+  Check,
+  CheckCircle2,
+  Copy,
+  Loader2,
+  Plus,
+  ShieldAlert,
+  Truck,
+  UploadCloud,
+  Users,
+} from "lucide-react";
+import { DashboardShell } from "@/components/dashboard/DashboardShell";
+import { PredictiveReliefForecast } from "@/components/dashboard/PredictiveReliefForecast";
+import { WeatherAdvisoryCard } from "@/components/dashboard/WeatherAdvisoryCard";
+import { useToast } from "@/components/ToastProvider";
+import type {
+  ApiModeStatus,
+  FleetVehicle,
+  InventoryItem,
+  OnboardingInvite,
+  PredictiveInsight,
+  ReliefRequestRecord,
+  SessionUser,
+  TaskPriority,
+  TaskRecord,
+  WeatherAdvisory,
+  WorkerSummary,
+  WorkerTypeLower,
+} from "@/types/domain";
+
+interface HubPayload {
+  user: SessionUser;
+  kpis: {
+    activeRequests: number;
+    lowStockAlerts: number;
+    activeFleet: number;
+    openEscalations: number;
+  };
+  inventory: InventoryItem[];
+  requests: ReliefRequestRecord[];
+  tasks: TaskRecord[];
+  fleet: FleetVehicle[];
+  workers: WorkerSummary[];
+  invites?: OnboardingInvite[];
+  weather: WeatherAdvisory;
+  insights: PredictiveInsight[];
+  apiStatus: ApiModeStatus;
+}
+
+const BUNDLE_CATEGORIES = [
+  "Blanket Bundles",
+  "Thermal Outerwear",
+  "First-Aid Kits",
+  "Heating Elements",
+];
+
+const FLEET_ROLE_LABEL: Record<WorkerTypeLower, string> = {
+  driver: "Driver",
+  maintainer: "Maintainer",
+  distributor: "Distributor",
+};
+
+export default function VolunteerHubDashboardPage() {
+  const { showToast } = useToast();
+  const [data, setData] = useState<HubPayload | null>(null);
+  const [section, setSection] = useState<
+    "overview" | "inventory" | "dispatch" | "insights" | "problem-report"
+  >("overview");
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const [invName, setInvName] = useState("");
+  const [invCat, setInvCat] = useState(BUNDLE_CATEGORIES[0]);
+  const [invQty, setInvQty] = useState(25);
+  const [invMin, setInvMin] = useState(15);
+  const [savingInv, setSavingInv] = useState(false);
+  const [adjustingId, setAdjustingId] = useState<string | null>(null);
+  const [assigningRequestId, setAssigningRequestId] = useState<string | null>(null);
+  const [approvingRequestId, setApprovingRequestId] = useState<string | null>(null);
+  const [importingCsv, setImportingCsv] = useState(false);
+
+  const [taskTitle, setTaskTitle] = useState("");
+  const [taskDesc, setTaskDesc] = useState("");
+  const [taskPriority, setTaskPriority] = useState<TaskPriority>("High");
+  const [taskWorkerType, setTaskWorkerType] = useState<WorkerTypeLower>("driver");
+  const [taskWorkerId, setTaskWorkerId] = useState("");
+  const [creatingTask, setCreatingTask] = useState(false);
+
+  const loadData = async () => {
+    const res = await fetch("/api/dashboard/hub", { cache: "no-store" });
+    if (!res.ok) return;
+    setData(await res.json());
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  const copyHubCode = async () => {
+    const code = data?.user.companyCode;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopiedCode(true);
+      showToast({
+        variant: "info",
+        title: "Hub code copied",
+        description: `Share ${code} with Fleet Operators & Partner Shelters joining ${data.user.companyName}.`,
+      });
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleAddInventory = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!invName.trim() || savingInv) return;
+    setSavingInv(true);
+    try {
+      const res = await fetch("/api/inventory", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: invName,
+          category: invCat,
+          quantity: Number(invQty),
+          minThreshold: Number(invMin),
+        }),
+      });
+      if (!res.ok) {
+        showToast({ variant: "error", title: "Failed to save bundle" });
+        return;
+      }
+      showToast({ variant: "success", title: "Donated inventory updated", description: `${invName} saved.` });
+      setInvName("");
+      await loadData();
+    } finally {
+      setSavingInv(false);
+    }
+  };
+
+  const handleAdjustStock = async (item: InventoryItem, delta: number) => {
+    if (adjustingId) return;
+    const nextQty = Math.max(0, item.quantity + delta);
+    setData((prev) =>
+      prev
+        ? {
+            ...prev,
+            inventory: prev.inventory.map((i) =>
+              i.id === item.id
+                ? {
+                    ...i,
+                    quantity: nextQty,
+                    status:
+                      nextQty <= 0
+                        ? "Out of Stock"
+                        : nextQty <= i.min_threshold
+                        ? "Low Stock"
+                        : "In Stock",
+                  }
+                : i
+            ),
+          }
+        : prev
+    );
+    setAdjustingId(item.id);
+    try {
+      const res = await fetch(`/api/inventory/${item.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ quantity: nextQty }),
+      });
+      if (res.ok) await loadData();
+    } finally {
+      setAdjustingId(null);
+    }
+  };
+
+  const handleApproveOrder = async (requestId: string) => {
+    if (approvingRequestId) return;
+    setApprovingRequestId(requestId);
+    try {
+      const res = await fetch(`/api/orders/${requestId}/approve`, {
+        method: "POST",
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast({
+          variant: "error",
+          title: "Approval failed",
+          description: json.error || "Unable to approve request.",
+        });
+        return;
+      }
+      if (json.queued) {
+        showToast({
+          variant: "info",
+          title: "Queued — All drivers busy",
+          description:
+            json.reason || "All drivers busy — awaiting return. Maintainer & Distributor notified.",
+        });
+      } else {
+        showToast({
+          variant: "success",
+          title: "Approved & Auto-Dispatched",
+          description: json.message || "Driver dispatched automatically.",
+        });
+      }
+      await loadData();
+    } finally {
+      setApprovingRequestId(null);
+    }
+  };
+
+  const handleCsvUpload = async (file: File | undefined) => {
+    if (!file || importingCsv) return;
+    setImportingCsv(true);
+    try {
+      const csvText = await file.text();
+      const res = await fetch("/api/hub/import-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csvText }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast({
+          variant: "error",
+          title: "CSV import failed",
+          description: json.error || "Check CSV headers and try again.",
+        });
+        return;
+      }
+      showToast({
+        variant: "success",
+        title: "CSV Bulk Onboarding Complete",
+        description: `Added ${json.trucksAdded ?? 0} trucks and ${json.workersInvited ?? 0} worker invites.`,
+      });
+      await loadData();
+    } finally {
+      setImportingCsv(false);
+    }
+  };
+
+  const handleAssignOrder = async (requestId: string, workerId: string) => {
+    setAssigningRequestId(requestId);
+    try {
+      const res = await fetch(`/api/orders/${requestId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          assignedDriverId: workerId || null,
+          status: workerId ? "in_transit" : "pending",
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast({
+          variant: "error",
+          title: res.status === 409 ? "Zero Double-Booking Blocked" : "Dispatch failed",
+          description: json.error,
+        });
+        return;
+      }
+      showToast({
+        variant: "success",
+        title: "Relief manifest dispatched",
+        description: "Fleet Operator assigned cleanly.",
+      });
+      await loadData();
+    } finally {
+      setAssigningRequestId(null);
+    }
+  };
+
+  const handleCreateTask = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!taskTitle.trim() || creatingTask) return;
+    setCreatingTask(true);
+    try {
+      const res = await fetch("/api/tasks", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: taskTitle,
+          description: taskDesc,
+          priority: taskPriority,
+          workerType: taskWorkerType,
+          assignedWorkerId: taskWorkerId || null,
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        showToast({
+          variant: "error",
+          title: res.status === 409 ? "Zero Double-Booking Blocked" : "Task creation failed",
+          description: json.error,
+        });
+        return;
+      }
+      showToast({
+        variant: "success",
+        title: "Fleet mission task created",
+        description: taskWorkerId ? "Operator assigned and notified." : "Queued in Open status.",
+      });
+      setTaskTitle("");
+      setTaskDesc("");
+      setTaskWorkerId("");
+      await loadData();
+    } finally {
+      setCreatingTask(false);
+    }
+  };
+
+  if (!data) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#050b18] text-sm text-sky-200">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+        Loading Volunteer Operations Hub...
+      </div>
+    );
+  }
+
+  return (
+    <DashboardShell
+      user={data.user}
+      apiStatus={data.apiStatus}
+      title="Volunteer Operations Hub"
+      subtitle="Manage donated relief bundles, dispatch manifests with Zero Double-Booking, and monitor cold-snap depletion forecasts."
+      activeSection={section}
+      onSelectNav={(id) =>
+        setSection(
+          id as "overview" | "inventory" | "dispatch" | "insights" | "problem-report"
+        )
+      }
+      onStateMutated={() => void loadData()}
+      navItems={[
+        { id: "overview", label: "Hub Overview" },
+        { id: "inventory", label: "Donated Bundles" },
+        { id: "dispatch", label: "Dispatch Manifests" },
+        { id: "insights", label: "Predictive Relief Forecast" },
+      ]}
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          type="button"
+          onClick={copyHubCode}
+          className="inline-flex items-center gap-2 rounded-xl border border-sky-400/45 bg-[#07162a] px-3.5 py-2.5 font-mono text-xs font-bold text-sky-300 transition hover:bg-[#0b1f3a] hover:text-white"
+        >
+          <span>
+            {data.user.companyName} Hub Code: {data.user.companyCode || "988573"}
+          </span>
+          {copiedCode ? (
+            <Check className="h-3.5 w-3.5 text-emerald-400" />
+          ) : (
+            <Copy className="h-3.5 w-3.5" />
+          )}
+        </button>
+
+        <div className="rounded-xl border border-sky-400/35 bg-[#07162a] px-3.5 py-2 flex items-center gap-2">
+          <Truck className="h-4 w-4 text-sky-400" />
+          <span className="text-xs text-slate-300">Active Missions:</span>
+          <span className="text-sm font-bold text-white">{data.kpis.activeRequests}</span>
+        </div>
+
+        <div className="rounded-xl border border-sky-400/35 bg-[#07162a] px-3.5 py-2 flex items-center gap-2">
+          <AlertTriangle className="h-4 w-4 text-amber-400" />
+          <span className="text-xs text-slate-300">Depletion Alerts:</span>
+          <span className="text-sm font-bold text-amber-300">{data.kpis.lowStockAlerts}</span>
+        </div>
+
+        <div className="rounded-xl border border-sky-400/35 bg-[#07162a] px-3.5 py-2 flex items-center gap-2">
+          <Boxes className="h-4 w-4 text-emerald-400" />
+          <span className="text-xs text-slate-300">Active Fleet:</span>
+          <span className="text-sm font-bold text-emerald-400">{data.kpis.activeFleet}</span>
+        </div>
+
+        <div className="rounded-xl border border-sky-400/35 bg-[#07162a] px-3.5 py-2 flex items-center gap-2">
+          <ShieldAlert className="h-4 w-4 text-rose-400" />
+          <span className="text-xs text-slate-300">Escalations:</span>
+          <span className="text-sm font-bold text-rose-300">{data.kpis.openEscalations}</span>
+        </div>
+      </div>
+
+      {(section === "overview" || section === "inventory") && (
+        <section className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">
+          <h2 className="text-sm font-bold text-white">
+            Donated Inventory &amp; Standardized Relief Bundles
+          </h2>
+
+          <form onSubmit={handleAddInventory} className="grid gap-2 sm:grid-cols-5">
+            <input
+              type="text"
+              placeholder="Bundle name (e.g., Wool Blanket 10-pack)"
+              value={invName}
+              onChange={(e) => setInvName(e.target.value)}
+              className="auth-input rounded-xl px-3 py-2 text-xs sm:col-span-2"
+            />
+            <select
+              value={invCat}
+              onChange={(e) => setInvCat(e.target.value)}
+              className="auth-input rounded-xl px-3 py-2 text-xs bg-[#061224]"
+            >
+              {BUNDLE_CATEGORIES.map((cat) => (
+                <option key={cat} value={cat} className="bg-[#07182e]">
+                  {cat}
+                </option>
+              ))}
+            </select>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                type="number"
+                min={0}
+                title="Quantity"
+                value={invQty}
+                onChange={(e) => setInvQty(Number(e.target.value))}
+                className="auth-input rounded-xl px-2 py-2 text-xs"
+              />
+              <input
+                type="number"
+                min={0}
+                title="Min Threshold"
+                value={invMin}
+                onChange={(e) => setInvMin(Number(e.target.value))}
+                className="auth-input rounded-xl px-2 py-2 text-xs"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingInv}
+              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#007CC3] px-3 py-2 text-xs font-semibold text-white hover:bg-[#008be0] disabled:opacity-60"
+            >
+              {savingInv ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Plus className="h-3.5 w-3.5" />}
+              Save Bundle
+            </button>
+          </form>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs min-w-[620px]">
+              <thead className="border-b border-sky-500/25 text-[10px] uppercase tracking-wider text-slate-300">
+                <tr>
+                  <th className="py-2 pr-3">Bundle Name</th>
+                  <th className="py-2 pr-3">Category</th>
+                  <th className="py-2 pr-3">Qty</th>
+                  <th className="py-2 pr-3">Min</th>
+                  <th className="py-2 pr-3">Status</th>
+                  <th className="py-2">Adjust</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-sky-500/15 text-slate-200">
+                {data.inventory.map((item) => (
+                  <tr key={item.id}>
+                    <td className="py-2 pr-3 font-semibold text-white">{item.name}</td>
+                    <td className="py-2 pr-3 text-slate-300">{item.category}</td>
+                    <td className="py-2 pr-3 font-mono font-bold">{item.quantity}</td>
+                    <td className="py-2 pr-3 font-mono text-slate-400">{item.min_threshold}</td>
+                    <td className="py-2 pr-3">
+                      <span
+                        className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                          item.status === "Out of Stock"
+                            ? "border-rose-500/50 bg-[#2a0c18] text-rose-300"
+                            : item.status === "Low Stock"
+                            ? "border-amber-500/50 bg-[#261a06] text-amber-300"
+                            : "border-emerald-500/40 bg-[#06232a] text-emerald-300"
+                        }`}
+                      >
+                        {item.status}
+                      </span>
+                    </td>
+                    <td className="py-2 flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={adjustingId === item.id}
+                        onClick={() => handleAdjustStock(item, -5)}
+                        className="rounded-lg border border-sky-500/35 bg-[#0b1f3a] px-2 py-1 font-mono text-[10px] text-slate-200 hover:bg-[#102b4f] disabled:opacity-50"
+                      >
+                        -5
+                      </button>
+                      <button
+                        type="button"
+                        disabled={adjustingId === item.id}
+                        onClick={() => handleAdjustStock(item, 10)}
+                        className="rounded-lg border border-sky-500/35 bg-[#0b1f3a] px-2 py-1 font-mono text-[10px] text-sky-300 hover:bg-[#102b4f] disabled:opacity-50"
+                      >
+                        +10
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
+
+      {(section === "overview" || section === "dispatch") && (
+        <div className="space-y-4">
+          <div className="grid gap-4 lg:grid-cols-2 items-start">
+            <section className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-bold text-white">Relief Manifest Dispatch</h2>
+                <span className="rounded-md border border-emerald-500/40 bg-[#06232a] px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+                  Zero Double-Booking
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {data.requests.map((order) => (
+                  <div
+                    key={order.id}
+                    className="rounded-xl border border-sky-400/25 bg-[#0b1f3a] p-3 space-y-2"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-xs font-bold text-white">
+                          {order.item_name} (×{order.quantity})
+                        </p>
+                        <p className="text-[11px] text-slate-300">{order.delivery_address}</p>
+                      </div>
+                      <span className="rounded-md border border-sky-400/35 bg-[#07162a] px-2 py-0.5 text-[10px] font-bold text-sky-300">
+                        {order.status.replace("_", " ").toUpperCase()}
+                      </span>
+                    </div>
+
+                    {(order.status === "pending" || order.status === "accepted") && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={approvingRequestId === order.id}
+                          onClick={() => void handleApproveOrder(order.id)}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white transition hover:bg-emerald-500 disabled:opacity-60"
+                        >
+                          {approvingRequestId === order.id ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <CheckCircle2 className="h-3 w-3" />
+                          )}
+                          Approve &amp; Auto-Dispatch
+                        </button>
+                        {order.status === "accepted" && (
+                          <span className="text-[10px] font-semibold text-amber-300">
+                            All drivers busy — awaiting return
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    {order.status !== "delivered" && (
+                      <select
+                        disabled={assigningRequestId === order.id}
+                        value={order.assigned_driver_id || ""}
+                        onChange={(e) => handleAssignOrder(order.id, e.target.value)}
+                        className="auth-input w-full rounded-lg px-2.5 py-1.5 text-xs bg-[#061224]"
+                      >
+                        <option value="" className="bg-[#07182e]">
+                          Unassigned — select Driver / Worker...
+                        </option>
+                        {data.workers.map((w) => (
+                          <option key={w.id} value={w.id} className="bg-[#07182e]">
+                            {w.full_name} ({FLEET_ROLE_LABEL[w.worker_type]}){" "}
+                            {w.is_busy
+                              ? "— BUSY"
+                              : w.worker_type === "driver"
+                              ? w.is_online
+                                ? "— Online & Available"
+                                : "— Offline"
+                              : "— Available"}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Users className="h-4 w-4 text-sky-400" />
+                Assign Fleet Task
+              </h2>
+              <form onSubmit={handleCreateTask} className="space-y-2.5">
+                <input
+                  type="text"
+                  placeholder="Task title (e.g., Stage 40 Blanket Bundles)"
+                  value={taskTitle}
+                  onChange={(e) => setTaskTitle(e.target.value)}
+                  className="auth-input w-full rounded-xl px-3 py-2 text-xs"
+                />
+                <input
+                  type="text"
+                  placeholder="Mission instructions"
+                  value={taskDesc}
+                  onChange={(e) => setTaskDesc(e.target.value)}
+                  className="auth-input w-full rounded-xl px-3 py-2 text-xs"
+                />
+                <div className="grid grid-cols-2 gap-2">
+                  <select
+                    value={taskWorkerType}
+                    onChange={(e) => setTaskWorkerType(e.target.value as WorkerTypeLower)}
+                    className="auth-input rounded-xl px-2.5 py-2 text-xs bg-[#061224]"
+                  >
+                    <option value="driver" className="bg-[#07182e]">Driver</option>
+                    <option value="maintainer" className="bg-[#07182e]">Maintainer</option>
+                    <option value="distributor" className="bg-[#07182e]">Distributor</option>
+                  </select>
+                  <select
+                    value={taskPriority}
+                    onChange={(e) => setTaskPriority(e.target.value as TaskPriority)}
+                    className="auth-input rounded-xl px-2.5 py-2 text-xs bg-[#061224]"
+                  >
+                    <option value="Low" className="bg-[#07182e]">Low</option>
+                    <option value="Medium" className="bg-[#07182e]">Medium</option>
+                    <option value="High" className="bg-[#07182e]">High</option>
+                    <option value="Critical" className="bg-[#07182e]">Critical</option>
+                  </select>
+                </div>
+                <select
+                  value={taskWorkerId}
+                  onChange={(e) => setTaskWorkerId(e.target.value)}
+                  className="auth-input w-full rounded-xl px-2.5 py-2 text-xs bg-[#061224]"
+                >
+                  <option value="" className="bg-[#07182e]">Leave Open (Unassigned)</option>
+                  {data.workers.map((w) => (
+                    <option key={w.id} value={w.id} className="bg-[#07182e]">
+                      {w.full_name} ({FLEET_ROLE_LABEL[w.worker_type]}){" "}
+                      {w.is_busy ? `— BUSY: ${w.active_assignment_label}` : "— Available"}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="submit"
+                  disabled={creatingTask}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#007CC3] py-2 text-xs font-semibold text-white transition hover:bg-[#008be0] disabled:opacity-60"
+                >
+                  {creatingTask && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  Assign Task (Zero Double-Booking Checked)
+                </button>
+              </form>
+            </section>
+          </div>
+
+          {/* 5-Truck Fleet Status + CSV Bulk Onboarding */}
+          <div className="grid gap-4 lg:grid-cols-3 items-start">
+            <section className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 lg:col-span-2 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Truck className="h-4 w-4 text-sky-400" />
+                  Default 5-Truck Fleet ({data.fleet.length} Total)
+                </h2>
+                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#007CC3] px-3 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#008be0]">
+                  {importingCsv ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <UploadCloud className="h-3.5 w-3.5" />
+                  )}
+                  Upload Trucks / Workers CSV
+                  <input
+                    type="file"
+                    accept=".csv,text/csv"
+                    className="hidden"
+                    onChange={(e) => void handleCsvUpload(e.target.files?.[0])}
+                  />
+                </label>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                {data.fleet.map((v) => (
+                  <div
+                    key={v.id}
+                    className="rounded-xl border border-sky-400/30 bg-[#0b1f3a] p-3 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono text-xs font-bold text-white">
+                        {v.vehicle_code}
+                      </span>
+                      <span
+                        className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${
+                          v.status === "Maintenance Required" || v.status === "In Maintenance"
+                            ? "border-rose-500/50 bg-[#2a0c18] text-rose-300"
+                            : v.status === "Returning"
+                            ? "border-amber-500/50 bg-[#261a06] text-amber-300"
+                            : v.status === "En Route"
+                            ? "border-sky-400/50 bg-[#07162a] text-sky-300"
+                            : "border-emerald-500/40 bg-[#06232a] text-emerald-300"
+                        }`}
+                      >
+                        {v.status}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-300">
+                      Driver: {v.driver_name || "Unassigned"}
+                    </p>
+                    <p className="font-mono text-[10px] text-sky-200">
+                      Health: {v.health_pct ?? 95}%
+                    </p>
+                  </div>
+                ))}
+              </div>
+            </section>
+
+            <section className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">
+              <h2 className="text-sm font-bold text-white">
+                Pending Worker Invites ({data.invites?.length ?? 0})
+              </h2>
+              <p className="text-[11px] text-slate-300">
+                CSV-imported workers are invited to create an account using Hub Code{" "}
+                <span className="font-mono font-bold text-sky-300">
+                  {data.user.companyCode || "988573"}
+                </span>
+                .
+              </p>
+              {(!data.invites || data.invites.length === 0) ? (
+                <p className="text-xs text-slate-400">
+                  No pending invites yet. Upload a CSV with columns: name, email, role (driver/maintainer/distributor) or vehicle_code.
+                </p>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto pr-1">
+                  {data.invites.map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="rounded-xl border border-sky-400/25 bg-[#0b1f3a] p-2.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-white">{inv.full_name}</span>
+                        <span className="rounded bg-[#07162a] px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
+                          {FLEET_ROLE_LABEL[inv.worker_type]}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-300">{inv.email}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      )}
+
+      {(section === "overview" || section === "insights") && (
+        <div className="space-y-4">
+          <PredictiveReliefForecast />
+          <div className="grid gap-4 lg:grid-cols-3 items-start">
+            <div className="lg:col-span-2 rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-white">
+                  Live Corridor Alerts
+                </h2>
+                {data.apiStatus.gemini !== "live" && (
+                  <span className="font-mono text-[10px] text-amber-300">
+                    Demo Mode (Add GEMINI_API_KEY in .env)
+                  </span>
+                )}
+              </div>
+              <div className="grid gap-3 md:grid-cols-3">
+                {data.insights.map((ins) => (
+                  <div
+                    key={ins.id}
+                    className="rounded-xl border border-sky-400/25 bg-[#0b1f3a] p-3 space-y-1.5"
+                  >
+                    <span
+                      className={`inline-block rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold ${
+                        ins.severity === "critical"
+                          ? "border-rose-500/50 bg-[#2a0c18] text-rose-300"
+                          : ins.severity === "warning"
+                          ? "border-amber-500/50 bg-[#261a06] text-amber-300"
+                          : "border-sky-500/40 bg-[#07162a] text-sky-300"
+                      }`}
+                    >
+                      {ins.metric}
+                    </span>
+                    <p className="text-xs font-bold text-white">{ins.title}</p>
+                    <p className="text-[11px] leading-relaxed text-slate-300">{ins.detail}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <WeatherAdvisoryCard weather={data.weather} />
+          </div>
+        </div>
+      )}
+    </DashboardShell>
+  );
+}

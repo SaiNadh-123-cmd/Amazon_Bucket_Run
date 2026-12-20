@@ -14,7 +14,7 @@ if (!databaseUrl || databaseUrl.includes("YOUR_POSTGRES_PASSWORD")) {
 }
 
 const parsed = new URL(databaseUrl);
-const dbName = parsed.pathname.replace(/^\//, "") || "amazon_goods_services";
+const dbName = parsed.pathname.replace(/^\//, "") || "amazon_relief_operations";
 const adminUrl = new URL(databaseUrl);
 adminUrl.pathname = "/postgres";
 
@@ -52,7 +52,7 @@ async function run() {
   await dbClient.query(seedSql);
 
   await dbClient.end();
-  console.log(`Done! "${dbName}" is migrated and seeded (default company: AGS / 988573).`);
+  console.log(`Done! "${dbName}" is migrated and seeded (default hub: ARO / 988573).`);
 }
 
 run().catch((err) => {

@@ -1,12 +1,11 @@
 -- ============================================================================
--- Amazon Goods Services — PostgreSQL Schema
--- Database: amazon_goods_services
--- Run via: npm run db:setup   (or psql -d amazon_goods_services -f db/schema.sql)
+-- Amazon Relief Operations (ARO) — Winter Relief & Blanket Run Edition
+-- PostgreSQL Schema
 -- ============================================================================
 
 create extension if not exists "pgcrypto";
 
--- 1. Companies
+-- 1. Civic Donation Hubs / Organizations
 create table if not exists companies (
   id uuid primary key default gen_random_uuid(),
   name text not null unique,
@@ -14,16 +13,16 @@ create table if not exists companies (
   created_at timestamptz not null default now()
 );
 
--- 2. Users (RBAC: consumer | supplier | worker)
+-- 2. Users (RBAC: shelter_recipient | volunteer_donor | fleet_operator)
 create table if not exists users (
   id uuid primary key default gen_random_uuid(),
   full_name text not null,
   email text not null unique,
   password_hash text not null,
-  role text not null check (role in ('consumer', 'supplier', 'worker')),
+  role text not null check (role in ('shelter_recipient', 'volunteer_donor', 'fleet_operator')),
   worker_type text check (
-    (role = 'worker' and worker_type in ('driver', 'maintainer', 'distributor'))
-    or (role <> 'worker' and worker_type is null)
+    (role = 'fleet_operator' and worker_type in ('driver', 'maintainer', 'distributor'))
+    or (role <> 'fleet_operator' and worker_type is null)
   ),
   company_id uuid not null references companies(id) on delete restrict,
   created_at timestamptz not null default now()
@@ -31,12 +30,12 @@ create table if not exists users (
 
 create index if not exists idx_users_company_role on users(company_id, role);
 
--- 3. Inventory Items
+-- 3. Donated Inventory & Relief Bundles
 create table if not exists inventory_items (
   id uuid primary key default gen_random_uuid(),
   company_id uuid not null references companies(id) on delete cascade,
   name text not null,
-  category text not null default 'Winter Essentials',
+  category text not null default 'Blanket Bundles',
   quantity integer not null default 0 check (quantity >= 0),
   min_threshold integer not null default 15 check (min_threshold >= 0),
   status text not null check (status in ('In Stock', 'Low Stock', 'Out of Stock')) default 'In Stock',
@@ -46,7 +45,7 @@ create table if not exists inventory_items (
 
 create index if not exists idx_inventory_company on inventory_items(company_id);
 
--- 4. Orders
+-- 4. Relief Missions / Shelter Requests
 create table if not exists orders (
   id uuid primary key default gen_random_uuid(),
   consumer_id uuid not null references users(id) on delete cascade,
@@ -66,7 +65,7 @@ create index if not exists idx_orders_company_status on orders(company_id, statu
 create index if not exists idx_orders_consumer on orders(consumer_id);
 create index if not exists idx_orders_worker on orders(assigned_worker_id);
 
--- 5. Tasks (Zero Double-Booking enforced at both app & DB partial unique index level)
+-- 5. Fleet Tasks (Zero Double-Booking enforced)
 create table if not exists tasks (
   id uuid primary key default gen_random_uuid(),
   company_id uuid not null references companies(id) on delete cascade,
@@ -83,7 +82,6 @@ create table if not exists tasks (
 create index if not exists idx_tasks_company_status on tasks(company_id, status);
 create index if not exists idx_tasks_worker on tasks(assigned_worker_id);
 
--- Partial unique index reinforcing Zero Double-Booking for active In Progress tasks
 create unique index if not exists idx_unique_active_task_per_worker
   on tasks(assigned_worker_id)
   where status = 'In Progress' and assigned_worker_id is not null;
@@ -103,12 +101,12 @@ create table if not exists fleet_vehicles (
 
 create index if not exists idx_fleet_company on fleet_vehicles(company_id);
 
--- 7. Notifications (company- and role-scoped smart alerts)
+-- 7. Smart Notifications
 create table if not exists notifications (
   id uuid primary key default gen_random_uuid(),
   company_id uuid not null references companies(id) on delete cascade,
   user_id uuid references users(id) on delete cascade,
-  target_role text check (target_role in ('consumer', 'supplier', 'worker', 'all')),
+  target_role text check (target_role in ('shelter_recipient', 'volunteer_donor', 'fleet_operator', 'all')),
   title text not null,
   message text not null,
   severity text not null check (severity in ('info', 'warning', 'critical')) default 'info',

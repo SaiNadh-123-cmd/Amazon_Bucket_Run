@@ -12,7 +12,7 @@ export async function GET() {
 
 export async function POST(req: Request) {
   const session = await getSessionFromCookies();
-  if (!session || session.role !== "supplier") {
+  if (!session || session.role !== "volunteer_donor") {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
   try {
