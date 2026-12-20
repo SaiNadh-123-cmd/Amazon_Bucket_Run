@@ -137,6 +137,7 @@ export function AuthCard({
     setErrors({});
     setInlineError(null);
     setSubmitAlert(null);
+    setFallbackRoute(null);
     setFleetMenuOpen(false);
     setCompanyMenuOpen(false);
     if (next === "signin") setAddNewCompany(false);
@@ -198,6 +199,7 @@ export function AuthCard({
 
     setInlineError(null);
     setSubmitAlert(null);
+    setFallbackRoute(null);
     setFleetMenuOpen(false);
     setCompanyMenuOpen(false);
 
@@ -289,14 +291,19 @@ export function AuthCard({
       router.replace(targetRoute);
       router.refresh();
 
-      // Safety fallback: force hard navigation if soft App Router navigation stalls
+      // Safety fallback: force hard navigation if soft App Router navigation stalls >1.5s
       window.setTimeout(() => {
         if (window.location.pathname === "/") {
-          window.location.assign(targetRoute);
+          window.location.replace(targetRoute);
         }
-      }, 1200);
-    } catch {
-      const msg = "Network error while contacting the server. Please try again.";
+      }, 1500);
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Network error while contacting the server. Please try again.";
+      setSubmitAlert(null);
+      setFallbackRoute(null);
       setInlineError(msg);
       showToast({ variant: "error", title: "Connection error", description: msg });
     } finally {
@@ -898,7 +905,7 @@ export function AuthCard({
                   href={fallbackRoute}
                   className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-emerald-500"
                 >
-                  Open Dashboard →
+                  Continue to dashboard
                 </a>
               )}
             </div>
