@@ -24,6 +24,30 @@ export const FLEET_ROLES: {
 
 export const DEMO_ACCOUNTS: DemoAccount[] = [
   {
+    id: "demo-volunteer-1",
+    label: "Volunteer 1 (Riya Sharma)",
+    category: "portal",
+    role: "volunteer_donor",
+    orgName: "AWS Blanket Run",
+    fullName: "Riya Sharma",
+    email: "volunteer1@blanketrun.org",
+    password: "Volunteer1@2026",
+    badge: "Volunteer 1",
+    description: "Claim bundles, test atomic race locks & deliver to shelters.",
+  },
+  {
+    id: "demo-volunteer-2",
+    label: "Volunteer 2 (Aman Verma)",
+    category: "portal",
+    role: "volunteer_donor",
+    orgName: "AWS Blanket Run",
+    fullName: "Aman Verma",
+    email: "volunteer2@blanketrun.org",
+    password: "Volunteer2@2026",
+    badge: "Volunteer 2",
+    description: "Second volunteer account for concurrent bundle claim race testing.",
+  },
+  {
     id: "demo-driver",
     label: "Driver Account",
     category: "fleet",

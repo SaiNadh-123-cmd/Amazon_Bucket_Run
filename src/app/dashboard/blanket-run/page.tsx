@@ -1,0 +1,626 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Boxes,
+  CheckCircle2,
+  Home,
+  Loader2,
+  Package,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  UserCheck,
+  Zap,
+} from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
+import type { AwsBundle, AwsPlace } from "@/lib/aws-blanket-run";
+
+const VOLUNTEERS = [
+  { id: "vol-1", name: "Riya Sharma", email: "volunteer1@blanketrun.org", color: "sky" },
+  { id: "vol-2", name: "Aman Verma", email: "volunteer2@blanketrun.org", color: "emerald" },
+] as const;
+
+export default function BlanketRunDashboardPage() {
+  const { showToast } = useToast();
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [collectionPoints, setCollectionPoints] = useState<AwsPlace[]>([]);
+  const [shelters, setShelters] = useState<AwsPlace[]>([]);
+  const [bundles, setBundles] = useState<AwsBundle[]>([]);
+  const [activeVolunteer, setActiveVolunteer] = useState<string>(VOLUNTEERS[0].name);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [raceResult, setRaceResult] = useState<string | null>(null);
+
+  // Add place form
+  const [newPlaceOpen, setNewPlaceOpen] = useState(false);
+  const [pName, setPName] = useState("");
+  const [pType, setPType] = useState<"collection" | "shelter">("collection");
+  const [pArea, setPArea] = useState("");
+  const [pBlankets, setPBlankets] = useState("20");
+  const [pJackets, setPJackets] = useState("10");
+
+  // Create bundle form
+  const [fromPlaceId, setFromPlaceId] = useState("");
+  const [toShelterId, setToShelterId] = useState("");
+  const [bBlankets, setBBlankets] = useState("5");
+  const [bJackets, setBJackets] = useState("2");
+
+  // Inline stock / needs editors
+  const [stockDraft, setStockDraft] = useState<Record<string, { b: string; j: string }>>({});
+  const [needsDraft, setNeedsDraft] = useState<Record<string, { b: string; j: string }>>({});
+
+  const loadState = useCallback(async (silent = false) => {
+    if (!silent) setRefreshing(true);
+    try {
+      const res = await fetch("/api/aws/state", { cache: "no-store" });
+      const data = await res.json();
+      if (data.collectionPoints) {
+        setCollectionPoints(data.collectionPoints);
+        setFromPlaceId((prev) => prev || data.collectionPoints[0]?.id || "");
+      }
+      if (data.shelters) {
+        setShelters(data.shelters);
+        setToShelterId((prev) => prev || data.shelters[0]?.id || "");
+      }
+      if (data.bundles) setBundles(data.bundles);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadState(false);
+    const t = window.setInterval(() => void loadState(true), 8000);
+    return () => window.clearInterval(t);
+  }, [loadState]);
+
+  const handleAddPlace = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!pName.trim()) return;
+    setBusyId("add-place");
+    try {
+      const res = await fetch("/api/aws/places", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: pName.trim(),
+          type: pType,
+          area: pArea.trim(),
+          blankets: Number(pBlankets) || 0,
+          jackets: Number(pJackets) || 0,
+        }),
+      });
+      if (res.ok) {
+        showToast({ variant: "success", title: `${pType === "collection" ? "Collection Point" : "Shelter"} saved to DynamoDB` });
+        setPName("");
+        setPArea("");
+        setNewPlaceOpen(false);
+        await loadState(false);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleAddStock = async (point: AwsPlace) => {
+    const draft = stockDraft[point.id] || { b: "5", j: "2" };
+    const b = Math.max(0, parseInt(draft.b, 10) || 0);
+    const j = Math.max(0, parseInt(draft.j, 10) || 0);
+    if (!b && !j) return;
+    setBusyId(`stock-${point.id}`);
+    try {
+      const res = await fetch(`/api/aws/places/${point.id}/stock`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blankets: b, jackets: j }),
+      });
+      if (res.ok) {
+        showToast({ variant: "success", title: `Added +${b} blankets, +${j} jackets at ${point.name}` });
+        await loadState(false);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUpdateNeeds = async (shelter: AwsPlace) => {
+    const draft = needsDraft[shelter.id] || {
+      b: String(Math.max(0, shelter.blankets - 5)),
+      j: String(Math.max(0, shelter.jackets - 2)),
+    };
+    const b = Math.max(0, parseInt(draft.b, 10) || 0);
+    const j = Math.max(0, parseInt(draft.j, 10) || 0);
+    setBusyId(`needs-${shelter.id}`);
+    try {
+      const res = await fetch(`/api/aws/places/${shelter.id}/needs`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ blankets: b, jackets: j }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        showToast({
+          variant: "info",
+          title: `Shelter needs updated (v${json.needsVersion})`,
+          description: `${shelter.name} now needs ${b} blankets, ${j} jackets. Active volunteers alerted.`,
+        });
+        await loadState(false);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleCreateBundle = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!fromPlaceId || !toShelterId) return;
+    setBusyId("create-bundle");
+    try {
+      const res = await fetch("/api/aws/bundles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          fromPlaceId,
+          toShelterId,
+          blankets: Math.max(0, parseInt(bBlankets, 10) || 0),
+          jackets: Math.max(0, parseInt(bJackets, 10) || 0),
+        }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        showToast({
+          variant: "success",
+          title: "Bundle created atomically (TransactWriteItems)",
+          description: `${json.blankets} blankets & ${json.jackets} jackets reserved for ${json.toName}.`,
+        });
+        await loadState(false);
+      } else {
+        showToast({
+          variant: "error",
+          title: res.status === 409 ? "Insufficient Stock (Atomic Guard)" : "Create bundle failed",
+          description: json.error || "Not enough stock available at this collection point.",
+        });
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleBundleAction = async (bundleId: string, action: "claim" | "release" | "deliver", volunteer = activeVolunteer) => {
+    setBusyId(`${action}-${bundleId}`);
+    try {
+      const res = await fetch(`/api/aws/bundles/${bundleId}/${action}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ volunteer }),
+      });
+      const json = await res.json();
+      if (res.ok) {
+        if (action === "deliver" && json.extra && (json.extra.blankets > 0 || json.extra.jackets > 0)) {
+          showToast({
+            variant: "info",
+            title: "Delivered — Extra Items Leftover!",
+            description: `Shelter reduced needs mid-route. Extra returned: ${json.extra.blankets} blankets, ${json.extra.jackets} jackets.`,
+          });
+        } else {
+          showToast({
+            variant: "success",
+            title: `Bundle ${action === "claim" ? "claimed" : action === "release" ? "released" : "delivered"}`,
+            description: `By ${volunteer} in DynamoDB.`,
+          });
+        }
+        await loadState(false);
+      } else {
+        showToast({
+          variant: "error",
+          title: res.status === 409 ? "Atomic Conflict (409)" : "Action failed",
+          description: json.claimedBy
+            ? `Already claimed by ${json.claimedBy}!`
+            : json.error || "Action blocked by DynamoDB condition.",
+        });
+        await loadState(false);
+      }
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleRaceTest = async (bundleId: string) => {
+    setBusyId(`race-${bundleId}`);
+    setRaceResult(null);
+    try {
+      const [r1, r2] = await Promise.all([
+        fetch(`/api/aws/bundles/${bundleId}/claim`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ volunteer: VOLUNTEERS[0].name }),
+        }).then(async (r) => ({ who: VOLUNTEERS[0].name, status: r.status, body: await r.json() })),
+        fetch(`/api/aws/bundles/${bundleId}/claim`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ volunteer: VOLUNTEERS[1].name }),
+        }).then(async (r) => ({ who: VOLUNTEERS[1].name, status: r.status, body: await r.json() })),
+      ]);
+
+      const winner = [r1, r2].find((r) => r.status === 200);
+      const loser = [r1, r2].find((r) => r.status === 409);
+      const msg = winner && loser
+        ? `Race Test Passed! ${winner.who} won (HTTP 200). ${loser.who} was atomically blocked by DynamoDB (HTTP 409 — already claimed by ${loser.body.claimedBy || winner.who}).`
+        : `${r1.who}: HTTP ${r1.status} | ${r2.who}: HTTP ${r2.status}`;
+      setRaceResult(msg);
+      showToast({ variant: "success", title: "Concurrent Claim Race Resolved", description: msg });
+      await loadState(false);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const totalBlankets = collectionPoints.reduce((s, p) => s + p.blankets, 0);
+  const totalJackets = collectionPoints.reduce((s, p) => s + p.jackets, 0);
+  const openCount = bundles.filter((b) => b.status === "open").length;
+  const claimedCount = bundles.filter((b) => b.status === "claimed").length;
+
+  return (
+    <div className="min-h-screen bg-[#050b18] text-slate-100">
+      {/* Top Pinned Navbar */}
+      <header className="fixed top-0 inset-x-0 z-50 border-b border-sky-400/25 bg-[#07162a] px-4 py-2.5 sm:px-6">
+        <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-white p-1">
+              <img src="/images/ags-logo.png" alt="AWS Blanket Run" className="h-full w-full object-contain" />
+            </div>
+            <div className="leading-tight">
+              <p className="text-sm font-bold text-white">AWS Blanket Run</p>
+              <p className="text-[10px] font-mono text-sky-300">Amplify • Lambda • DynamoDB</p>
+            </div>
+          </div>
+
+          {/* Instant 2-Volunteer Switcher */}
+          <div className="flex items-center gap-1.5 rounded-xl border border-sky-400/30 bg-[#050f20] p-1">
+            <span className="px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              Active Volunteer:
+            </span>
+            {VOLUNTEERS.map((v) => {
+              const active = activeVolunteer === v.name;
+              return (
+                <button
+                  key={v.id}
+                  type="button"
+                  onClick={() => setActiveVolunteer(v.name)}
+                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                    active ? "bg-[#007CC3] text-white" : "text-slate-300 hover:bg-[#0b1f3a]"
+                  }`}
+                >
+                  <UserCheck className="h-3 w-3" />
+                  {v.name}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setNewPlaceOpen((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-xl bg-[#007CC3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#008be0]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Point / Shelter
+            </button>
+            <button
+              type="button"
+              onClick={() => void loadState(false)}
+              className="inline-flex items-center gap-1 rounded-xl border border-sky-400/35 bg-[#0b1f3a] px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:text-white"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
+              Sync
+            </button>
+            <a
+              href="/"
+              className="rounded-xl border border-slate-700 bg-[#081529] px-2.5 py-1.5 text-xs text-slate-300 hover:text-white"
+            >
+              Sign In Page
+            </a>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-[1440px] px-4 pt-24 pb-16 sm:px-6 space-y-5">
+        {/* Hero KPIs */}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Collection Stock</p>
+            <p className="mt-1 text-2xl font-extrabold text-sky-300">{totalBlankets} <span className="text-xs font-semibold text-slate-300">blankets</span></p>
+            <p className="text-xs text-cyan-300">{totalJackets} jackets ready</p>
+          </div>
+          <div className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Open Pickups</p>
+            <p className="mt-1 text-2xl font-extrabold text-emerald-400">{openCount}</p>
+            <p className="text-xs text-slate-400">Atomic claim guarded</p>
+          </div>
+          <div className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Claimed In Route</p>
+            <p className="mt-1 text-2xl font-extrabold text-amber-300">{claimedCount}</p>
+            <p className="text-xs text-slate-400">Mid-route version checked</p>
+          </div>
+          <div className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Active Database</p>
+            <p className="mt-1 text-lg font-extrabold text-white flex items-center gap-1.5">
+              <ShieldCheck className="h-5 w-5 text-emerald-400" />
+              DynamoDB Live
+            </p>
+            <p className="text-[11px] font-mono text-slate-400">TransactWriteItems ON</p>
+          </div>
+        </div>
+
+        {raceResult && (
+          <div className="rounded-2xl border border-emerald-400/50 bg-[#06232a] px-4 py-3 text-xs font-semibold text-emerald-200 flex items-center gap-2">
+            <Zap className="h-4 w-4 text-emerald-400 shrink-0" />
+            <span>{raceResult}</span>
+          </div>
+        )}
+
+        {/* Add Collection Point / Shelter Drawer */}
+        {newPlaceOpen && (
+          <form onSubmit={handleAddPlace} className="rounded-2xl border border-sky-400/45 bg-[#07162a] p-4 grid gap-2.5 sm:grid-cols-6 items-end">
+            <div className="sm:col-span-2">
+              <label className="text-[10px] uppercase text-slate-300 font-semibold">Name</label>
+              <input value={pName} onChange={(e) => setPName(e.target.value)} placeholder="Sector 21 Point / Hope Shelter" className="auth-input mt-1 w-full rounded-xl px-3 py-2 text-xs" required />
+            </div>
+            <div>
+              <label className="text-[10px] uppercase text-slate-300 font-semibold">Type</label>
+              <select value={pType} onChange={(e) => setPType(e.target.value as "collection" | "shelter")} className="auth-input mt-1 w-full rounded-xl px-2.5 py-2 text-xs bg-[#061224]">
+                <option value="collection" className="bg-[#07182e]">Collection Point</option>
+                <option value="shelter" className="bg-[#07182e]">Shelter</option>
+              </select>
+            </div>
+            <div>
+              <label className="text-[10px] uppercase text-slate-300 font-semibold">Area</label>
+              <input value={pArea} onChange={(e) => setPArea(e.target.value)} placeholder="Patna / Jehanabad" className="auth-input mt-1 w-full rounded-xl px-3 py-2 text-xs" />
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <input type="number" min={0} value={pBlankets} onChange={(e) => setPBlankets(e.target.value)} title="Blankets" placeholder="B" className="auth-input rounded-xl px-2 py-2 text-xs" />
+              <input type="number" min={0} value={pJackets} onChange={(e) => setPJackets(e.target.value)} title="Jackets" placeholder="J" className="auth-input rounded-xl px-2 py-2 text-xs" />
+            </div>
+            <button disabled={busyId === "add-place"} type="submit" className="rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-500">
+              Save Place
+            </button>
+          </form>
+        )}
+
+        {loading ? (
+          <div className="flex items-center justify-center py-20 text-sm text-sky-300">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+            Loading AWS DynamoDB state...
+          </div>
+        ) : (
+          <>
+            {/* Collection Points & Nearby Shelters */}
+            <div className="grid gap-4 lg:grid-cols-2">
+              <section className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Boxes className="h-4 w-4 text-sky-400" />
+                  Collection Points (Live Stock)
+                </h2>
+                <div className="space-y-2.5">
+                  {collectionPoints.map((pt) => {
+                    const draft = stockDraft[pt.id] || { b: "5", j: "2" };
+                    return (
+                      <div key={pt.id} className="rounded-xl border border-sky-400/25 bg-[#0b1f3a] p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold text-white">{pt.name}</p>
+                            <p className="text-[11px] text-slate-300">{pt.area || "Regional Hub"}</p>
+                          </div>
+                          <div className="flex items-center gap-2 font-mono text-xs">
+                            <span className="rounded bg-[#07162a] border border-sky-400/35 px-2 py-0.5 text-sky-300">{pt.blankets} Blankets</span>
+                            <span className="rounded bg-[#07162a] border border-cyan-400/35 px-2 py-0.5 text-cyan-300">{pt.jackets} Jackets</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input type="number" min={0} value={draft.b} onChange={(e) => setStockDraft((p) => ({ ...p, [pt.id]: { ...draft, b: e.target.value } }))} className="auth-input w-20 rounded-lg px-2 py-1 text-xs font-mono" title="Blankets to add" />
+                          <input type="number" min={0} value={draft.j} onChange={(e) => setStockDraft((p) => ({ ...p, [pt.id]: { ...draft, j: e.target.value } }))} className="auth-input w-20 rounded-lg px-2 py-1 text-xs font-mono" title="Jackets to add" />
+                          <button disabled={busyId === `stock-${pt.id}`} onClick={() => void handleAddStock(pt)} type="button" className="rounded-lg bg-[#007CC3] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#008be0]">
+                            + Add Donation
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+
+              <section className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Home className="h-4 w-4 text-emerald-400" />
+                  Nearby Shelters (Mid-Route Versioned Needs)
+                </h2>
+                <div className="space-y-2.5">
+                  {shelters.map((sh) => {
+                    const draft = needsDraft[sh.id] || {
+                      b: String(Math.max(0, sh.blankets - 5)),
+                      j: String(Math.max(0, sh.jackets - 2)),
+                    };
+                    return (
+                      <div key={sh.id} className="rounded-xl border border-sky-400/25 bg-[#0b1f3a] p-3 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-bold text-white">
+                              {sh.name}{" "}
+                              <span className="ml-1 rounded bg-[#06232a] border border-emerald-500/40 px-1.5 py-0.5 font-mono text-[9.5px] text-emerald-300">
+                                v{sh.needsVersion ?? 1}
+                              </span>
+                            </p>
+                            <p className="text-[11px] text-slate-300">{sh.area || "Partner Shelter"}</p>
+                          </div>
+                          <div className="flex items-center gap-2 font-mono text-xs">
+                            <span className="rounded bg-[#261a06] border border-amber-400/40 px-2 py-0.5 text-amber-300">Needs {sh.blankets}B</span>
+                            <span className="rounded bg-[#261a06] border border-amber-400/40 px-2 py-0.5 text-amber-200">{sh.jackets}J</span>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <input type="number" min={0} value={draft.b} onChange={(e) => setNeedsDraft((p) => ({ ...p, [sh.id]: { ...draft, b: e.target.value } }))} className="auth-input w-20 rounded-lg px-2 py-1 text-xs font-mono" title="New blankets need" />
+                          <input type="number" min={0} value={draft.j} onChange={(e) => setNeedsDraft((p) => ({ ...p, [sh.id]: { ...draft, j: e.target.value } }))} className="auth-input w-20 rounded-lg px-2 py-1 text-xs font-mono" title="New jackets need" />
+                          <button disabled={busyId === `needs-${sh.id}`} onClick={() => void handleUpdateNeeds(sh)} type="button" className="rounded-lg border border-amber-500/50 bg-[#261a06] px-3 py-1 text-[11px] font-semibold text-amber-200 hover:bg-[#3a280a]">
+                            Update Needs Mid-Route
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            </div>
+
+            {/* Atomic Bundle Creator */}
+            <section className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-sky-400" />
+                  Create Delivery Bundle (Atomic Stock Deduction)
+                </h2>
+                <span className="font-mono text-[10px] text-emerald-300">DynamoDB TransactWriteItems</span>
+              </div>
+              <form onSubmit={handleCreateBundle} className="grid gap-2.5 sm:grid-cols-5 items-end">
+                <div>
+                  <label className="text-[10px] uppercase text-slate-300 font-semibold">From Collection Point</label>
+                  <select value={fromPlaceId} onChange={(e) => setFromPlaceId(e.target.value)} className="auth-input mt-1 w-full rounded-xl px-2.5 py-2 text-xs bg-[#061224]">
+                    {collectionPoints.map((p) => (
+                      <option key={p.id} value={p.id} className="bg-[#07182e]">
+                        {p.name} ({p.blankets}B / {p.jackets}J)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase text-slate-300 font-semibold">To Shelter</label>
+                  <select value={toShelterId} onChange={(e) => setToShelterId(e.target.value)} className="auth-input mt-1 w-full rounded-xl px-2.5 py-2 text-xs bg-[#061224]">
+                    {shelters.map((s) => (
+                      <option key={s.id} value={s.id} className="bg-[#07182e]">
+                        {s.name} (needs {s.blankets}B / {s.jackets}J)
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase text-slate-300 font-semibold">Blankets</label>
+                  <input type="number" min={0} value={bBlankets} onChange={(e) => setBBlankets(e.target.value)} className="auth-input mt-1 w-full rounded-xl px-3 py-2 text-xs font-mono" />
+                </div>
+                <div>
+                  <label className="text-[10px] uppercase text-slate-300 font-semibold">Jackets</label>
+                  <input type="number" min={0} value={bJackets} onChange={(e) => setBJackets(e.target.value)} className="auth-input mt-1 w-full rounded-xl px-3 py-2 text-xs font-mono" />
+                </div>
+                <button disabled={busyId === "create-bundle"} type="submit" className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#007CC3] py-2 text-xs font-bold text-white hover:bg-[#008be0]">
+                  Create Bundle <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </form>
+            </section>
+
+            {/* Bundles Board (Claim / Race Test / Release / Deliver) */}
+            <section className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Package className="h-4 w-4 text-sky-400" />
+                Volunteer Pickups &amp; Claimed Bundles ({bundles.length})
+              </h2>
+              {bundles.length === 0 ? (
+                <p className="text-xs text-slate-400">No bundles created yet. Use the form above to reserve blankets &amp; jackets atomically.</p>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {bundles.map((b) => (
+                    <div key={b.id} className="rounded-xl border border-sky-400/30 bg-[#0b1f3a] p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <p className="text-xs font-bold text-white">{b.fromName} → {b.toName}</p>
+                          <p className="font-mono text-[11px] text-sky-300 mt-0.5">{b.blankets} Blankets • {b.jackets} Jackets</p>
+                        </div>
+                        <span className={`rounded-md border px-2 py-0.5 font-mono text-[10px] font-bold uppercase ${
+                          b.status === "delivered"
+                            ? "border-emerald-500/45 bg-[#06232a] text-emerald-300"
+                            : b.status === "claimed"
+                            ? "border-amber-500/45 bg-[#261a06] text-amber-300"
+                            : "border-sky-400/45 bg-[#07162a] text-sky-300"
+                        }`}>
+                          {b.status}
+                        </span>
+                      </div>
+
+                      {b.claimedBy && (
+                        <p className="text-[11px] text-slate-300">
+                          Claimed by: <strong className="text-white">{b.claimedBy}</strong>
+                        </p>
+                      )}
+
+                      {b.status === "claimed" && b.needsChanged && (
+                        <div className="flex items-start gap-1.5 rounded-lg border border-amber-500/50 bg-[#261a06] px-2.5 py-1.5 text-[11px] text-amber-200">
+                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400 mt-0.5" />
+                          <span>
+                            <strong>Needs changed mid-route!</strong> Shelter now needs {b.shelterNeedsNow?.blankets}B / {b.shelterNeedsNow?.jackets}J.
+                          </span>
+                        </div>
+                      )}
+
+                      {b.status === "delivered" && b.extra && (b.extra.blankets > 0 || b.extra.jackets > 0) && (
+                        <p className="rounded-lg border border-cyan-500/40 bg-[#06232a] px-2.5 py-1 text-[11px] text-cyan-200">
+                          Extra returned: {b.extra.blankets}B / {b.extra.jackets}J (available to redirect)
+                        </p>
+                      )}
+
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {b.status === "open" && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyId === `claim-${b.id}`}
+                              onClick={() => void handleBundleAction(b.id, "claim")}
+                              className="flex-1 rounded-lg bg-[#007CC3] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#008be0]"
+                            >
+                              Claim as {activeVolunteer.split(" ")[0]}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === `race-${b.id}`}
+                              onClick={() => void handleRaceTest(b.id)}
+                              className="rounded-lg border border-violet-400/50 bg-violet-950/70 px-2.5 py-1.5 text-[11px] font-bold text-violet-200 hover:bg-violet-900"
+                            >
+                              ⚡ Race Test
+                            </button>
+                          </>
+                        )}
+                        {b.status === "claimed" && (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busyId === `deliver-${b.id}`}
+                              onClick={() => void handleBundleAction(b.id, "deliver", b.claimedBy || activeVolunteer)}
+                              className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500"
+                            >
+                              <CheckCircle2 className="h-3 w-3" />
+                              Deliver
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === `release-${b.id}`}
+                              onClick={() => void handleBundleAction(b.id, "release", b.claimedBy || activeVolunteer)}
+                              className="rounded-lg border border-slate-600 bg-[#07162a] px-2.5 py-1.5 text-[11px] text-slate-200 hover:bg-[#102b4f]"
+                            >
+                              Release
+                            </button>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}

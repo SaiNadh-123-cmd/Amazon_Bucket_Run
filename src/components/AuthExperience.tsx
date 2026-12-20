@@ -128,24 +128,31 @@ export function AuthExperience() {
                   <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0a1d37] border border-sky-400/40 shadow-[0_0_16px_rgba(56,189,248,0.16)]">
                     <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
                     <span className="text-xs font-medium text-sky-100 drop-shadow-sm">
-                      Amazon Relief Operations • Winter Relief &amp; Blanket Run
+                      AWS Blanket Run • Amplify + Lambda + DynamoDB
                     </span>
                   </div>
                   <h2 className="text-3xl xl:text-4xl font-extrabold tracking-tight leading-[1.12] text-white drop-shadow-md">
-                    Amazon Relief Operations
+                    AWS Blanket Run
                     <br />
                     <span className="text-[#38bdf8] drop-shadow-md">
-                      Winter Relief &amp; Blanket Run
+                      Atomic Relief Coordination
                     </span>
                   </h2>
                 </div>
               </div>
 
               <p className="relative z-10 text-sm text-slate-200 leading-relaxed max-w-xl drop-shadow-md">
-                Emergency winter relief logistics — coordinating blanket bundle
-                intake, shelter distribution, and AI-assisted severe-weather
-                corridor routing.
+                Turn donated blankets and jackets into verified deliveries. See what each collection point has, what nearby shelters need, and which pickups volunteers have claimed — powered by AWS Amplify, Lambda, and DynamoDB.
               </p>
+
+              <div className="relative z-10 flex items-center gap-3">
+                <a
+                  href="/dashboard/blanket-run"
+                  className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-[#007CC3] to-cyan-500 px-5 py-2.5 text-xs font-bold text-white shadow-lg shadow-sky-500/30 transition hover:from-[#008be0] hover:to-cyan-400"
+                >
+                  Open Live AWS Blanket Run →
+                </a>
+              </div>
 
               {/* 3 Solid Blue Ice HUD Cards */}
               <div className="relative z-10 grid grid-cols-3 gap-4 pt-2">

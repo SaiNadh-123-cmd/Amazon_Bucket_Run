@@ -28,6 +28,11 @@ function getRoleDashboard(role: string): string {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
+  // Instant-load AWS Blanket Run workspace (powered directly by AWS Lambda + DynamoDB)
+  if (pathname.startsWith("/dashboard/blanket-run")) {
+    return NextResponse.next();
+  }
+
   let response = NextResponse.next({
     request: {
       headers: request.headers,

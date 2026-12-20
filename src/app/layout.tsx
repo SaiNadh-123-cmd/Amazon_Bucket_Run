@@ -16,9 +16,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Amazon Relief Operations — Winter Relief & Blanket Run",
+  title: "AWS Blanket Run — Volunteer Relief & Delivery Coordination",
   description:
-    "Emergency winter relief logistics — coordinating blanket bundle intake, shelter distribution, and AI-assisted severe-weather corridor routing.",
+    "Turn donated blankets and jackets into verified deliveries using AWS Amplify, AWS Lambda, and Amazon DynamoDB with atomic concurrency locks.",
 };
 
 export default function RootLayout({
