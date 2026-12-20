@@ -153,7 +153,7 @@ export function DemoAccountsDrawer({ onAutoFill }: DemoAccountsDrawerProps) {
         <KeyRound className="h-3.5 w-3.5 text-amber-500" />
         <span>Demo Accounts</span>
         <span className="ml-0.5 rounded-full bg-blue-100 px-1.5 py-0.5 font-mono text-[10px] text-blue-700">
-          5
+          6
         </span>
       </button>
 
@@ -210,7 +210,7 @@ export function DemoAccountsDrawer({ onAutoFill }: DemoAccountsDrawerProps) {
                     <h3 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">
                       Fleet Operations Roles
                     </h3>
-                    <span className="font-mono text-[10px] text-emerald-400">3</span>
+                    <span className="font-mono text-[10px] text-emerald-400">4</span>
                   </div>
                   <div className="space-y-2">{workerAccounts.map(renderCard)}</div>
                 </section>
@@ -228,7 +228,7 @@ export function DemoAccountsDrawer({ onAutoFill }: DemoAccountsDrawerProps) {
 
               <div className="flex items-center justify-between border-t border-slate-800 px-5 py-3 text-[11px] text-slate-400">
                 <span>Press Esc to close</span>
-                <span className="font-mono text-slate-300">5 Accounts</span>
+                <span className="font-mono text-slate-300">6 Accounts</span>
               </div>
             </motion.aside>
           </>

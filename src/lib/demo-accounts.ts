@@ -85,6 +85,19 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     badge: "Volunteer Hub",
     description: "Approve requests, manage 5-truck fleet, CSV onboarding & forecasts.",
   },
+  {
+    id: "demo-driver-2",
+    label: "Driver 2 Account",
+    category: "fleet",
+    role: "fleet_operator",
+    fleetRoleKey: "driver",
+    fleetRoleLabel: "Driver",
+    fullName: "Suresh Reddy (Driver 2)",
+    email: "driver2@relief.com",
+    password: "Driver2@2026",
+    badge: "Driver 2",
+    description: "Second fleet driver for load-balanced dispatch and relief delivery.",
+  },
 ];
 
 export const ROLE_META: Record<
