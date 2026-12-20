@@ -921,6 +921,8 @@ export default function ShelterDashboardPage() {
         requesterId={data.user.id}
         requesterName={data.user.fullName}
         initialBundleId={selectedInitialBundleId}
+        gpsLat={gpsLat}
+        gpsLng={gpsLng}
       />
     </DashboardShell>
   );

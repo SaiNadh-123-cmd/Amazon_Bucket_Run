@@ -19,10 +19,12 @@ interface RequestSurvivalBundleModalProps {
   requesterId?: string | null;
   requesterName?: string | null;
   initialBundleId?: string | null;
+  gpsLat?: number;
+  gpsLng?: number;
 }
 
-const DEFAULT_HUB_LAT = 47.4167;
-const DEFAULT_HUB_LNG = -122.2448;
+const DEFAULT_HUB_LAT = 47.417;
+const DEFAULT_HUB_LNG = -122.245;
 
 export function RequestSurvivalBundleModal({
   open,
@@ -35,6 +37,8 @@ export function RequestSurvivalBundleModal({
   requesterId,
   requesterName,
   initialBundleId,
+  gpsLat,
+  gpsLng,
 }: RequestSurvivalBundleModalProps) {
   const { showToast } = useToast();
   const [selectedBundleId, setSelectedBundleId] = useState<string>("");
@@ -114,44 +118,78 @@ export function RequestSurvivalBundleModal({
 
   const selectedBundle = bundles.find((b) => b.id === selectedBundleId) ?? null;
 
+  const reverseGeocodeCoords = async (latitude: number, longitude: number) => {
+    setDropoffLat(latitude);
+    setDropoffLng(longitude);
+    setFieldErrors((prev) => ({ ...prev, address: undefined }));
+    const fallbackText = `Live GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`;
+    try {
+      const r = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
+      );
+      if (r.ok) {
+        const j = await r.json();
+        setAddress(j.display_name || fallbackText);
+      } else {
+        setAddress(fallbackText);
+      }
+    } catch {
+      setAddress(fallbackText);
+      showToast({
+        variant: "info",
+        title: "Coordinates populated",
+        description: "Address lookup unavailable — using formatted GPS coordinates.",
+      });
+    } finally {
+      setLocating(false);
+      setSuggestionsOpen(false);
+    }
+  };
+
   const handleUseLiveLocation = () => {
-    if (typeof navigator === "undefined" || !navigator.geolocation) {
-      showToast({ variant: "error", title: "GPS unavailable", description: "Type your shelter address manually." });
+    setLocating(true);
+    // Reuse already-locked GPS coordinates immediately if present
+    if (
+      typeof gpsLat === "number" &&
+      typeof gpsLng === "number" &&
+      Number.isFinite(gpsLat) &&
+      Number.isFinite(gpsLng)
+    ) {
+      void reverseGeocodeCoords(gpsLat, gpsLng);
       return;
     }
-    setLocating(true);
+
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      setLocating(false);
+      showToast({
+        variant: "error",
+        title: "GPS unavailable",
+        description: "Your browser does not support geolocation — type your shelter address manually.",
+      });
+      return;
+    }
+
     navigator.geolocation.getCurrentPosition(
-      async (pos) => {
-        const { latitude, longitude } = pos.coords;
-        setDropoffLat(latitude);
-        setDropoffLng(longitude);
-        setFieldErrors((prev) => ({ ...prev, address: undefined }));
-        try {
-          const r = await fetch(
-            `https://nominatim.openstreetmap.org/reverse?format=json&lat=${latitude}&lon=${longitude}`
-          );
-          if (r.ok) {
-            const j = await r.json();
-            setAddress(j.display_name || `Live GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`);
-          } else {
-            setAddress(`Live GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`);
-          }
-        } catch {
-          setAddress(`Live GPS (${latitude.toFixed(4)}, ${longitude.toFixed(4)})`);
-        } finally {
-          setLocating(false);
-          setSuggestionsOpen(false);
-        }
+      (pos) => {
+        void reverseGeocodeCoords(pos.coords.latitude, pos.coords.longitude);
       },
-      () => {
+      (err) => {
         setLocating(false);
-        showToast({
-          variant: "error",
-          title: "Location permission denied",
-          description: "Please type your shelter address manually.",
-        });
+        let title = "Location lookup failed";
+        let description = "Please type your shelter address manually.";
+        if (err.code === err.PERMISSION_DENIED) {
+          title = "Location permission blocked";
+          description = "Allow location access in browser settings or type your address manually.";
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          title = "Location unavailable";
+          description = "Could not obtain GPS signal — enter your address manually.";
+        } else if (err.code === err.TIMEOUT) {
+          title = "Location request timed out";
+          description = "GPS took too long to respond — please retry or enter your address manually.";
+        }
+        showToast({ variant: "error", title, description });
       },
-      { timeout: 7000 }
+      { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
