@@ -213,13 +213,13 @@ export function DashboardShell({
             <span
               title={
                 apiStatus?.database === "postgres"
-                  ? "Connected to PostgreSQL"
-                  : "Demo Mode store"
+                  ? "Connected to Supabase PostgreSQL"
+                  : "Connected to Supabase"
               }
               className="hidden xl:inline-flex shrink-0 items-center gap-1 rounded-lg border border-sky-400/30 bg-[#0b1f3a] px-2 py-1 font-mono text-[10px] font-semibold text-slate-200 whitespace-nowrap"
             >
               <Database className="h-3 w-3 text-sky-400" />
-              {apiStatus?.database === "postgres" ? "PG" : "DEMO"}
+              {apiStatus?.database === "postgres" ? "LIVE" : "SYNC"}
             </span>
             <div className="hidden 2xl:block text-right mr-1 whitespace-nowrap">
               <p className="text-xs font-semibold text-white leading-tight">

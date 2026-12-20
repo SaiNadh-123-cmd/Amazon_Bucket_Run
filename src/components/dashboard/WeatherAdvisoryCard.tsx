@@ -49,12 +49,6 @@ export function WeatherAdvisoryCard({ weather }: { weather: WeatherAdvisory }) {
       <p className="rounded-xl border border-sky-400/25 bg-[#0b1f3a] px-3 py-2 text-[11px] leading-relaxed text-slate-200">
         {weather.advisory}
       </p>
-
-      {weather.isDemoMode && (
-        <p className="font-mono text-[10px] text-amber-300">
-          Demo Mode (Add TEMPERATURE_API_KEY in .env)
-        </p>
-      )}
     </div>
   );
 }

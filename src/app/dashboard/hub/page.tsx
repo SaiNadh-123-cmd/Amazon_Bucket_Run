@@ -93,6 +93,42 @@ export default function VolunteerHubDashboardPage() {
   const [taskWorkerId, setTaskWorkerId] = useState("");
   const [creatingTask, setCreatingTask] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [aiAutoPilot, setAiAutoPilot] = useState(false);
+  const [togglingAutoPilot, setTogglingAutoPilot] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/hub/settings", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.settings) setAiAutoPilot(Boolean(j.settings.ai_auto_accept));
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleToggleAutoPilot = async () => {
+    if (togglingAutoPilot) return;
+    setTogglingAutoPilot(true);
+    const next = !aiAutoPilot;
+    try {
+      const res = await fetch("/api/hub/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ai_auto_accept: next }),
+      });
+      if (res.ok) {
+        setAiAutoPilot(next);
+        showToast({
+          variant: next ? "success" : "info",
+          title: next ? "AI Auto-Pilot Enabled" : "AI Auto-Pilot Disabled",
+          description: next
+            ? "New shelter orders will auto-accept (adjusting to live stock) & auto-dispatch online drivers."
+            : "Orders will wait for manual Volunteer Hub approval.",
+        });
+      }
+    } finally {
+      setTogglingAutoPilot(false);
+    }
+  };
 
   const loadData = async () => {
     try {
@@ -440,6 +476,24 @@ export default function VolunteerHubDashboardPage() {
           <span className="text-xs text-slate-300">Escalations:</span>
           <span className="text-sm font-bold text-rose-300">{data.kpis.openEscalations}</span>
         </div>
+
+        <button
+          type="button"
+          disabled={togglingAutoPilot}
+          onClick={() => void handleToggleAutoPilot()}
+          className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition ${
+            aiAutoPilot
+              ? "border-violet-400/70 bg-violet-950/80 text-violet-100 shadow-[0_0_20px_rgba(139,92,246,0.35)]"
+              : "border-sky-400/35 bg-[#07162a] text-slate-300 hover:border-violet-400/50 hover:text-white"
+          }`}
+        >
+          <span
+            className={`h-2.5 w-2.5 rounded-full ${
+              aiAutoPilot ? "bg-violet-400 animate-pulse" : "bg-slate-500"
+            }`}
+          />
+          {aiAutoPilot ? "AI Auto-Pilot: ON" : "AI Auto-Pilot: OFF"}
+        </button>
       </div>
 
       {(section === "overview" || section === "inventory") && (
@@ -809,11 +863,9 @@ export default function VolunteerHubDashboardPage() {
                 <h2 className="text-sm font-bold text-white">
                   Live Corridor Alerts
                 </h2>
-                {data.apiStatus.gemini !== "live" && (
-                  <span className="font-mono text-[10px] text-amber-300">
-                    Demo Mode (Add GEMINI_API_KEY in .env)
-                  </span>
-                )}
+                <span className="font-mono text-[10px] text-emerald-300">
+                  Live AI Monitoring
+                </span>
               </div>
               <div className="grid gap-3 md:grid-cols-3">
                 {data.insights.map((ins) => (

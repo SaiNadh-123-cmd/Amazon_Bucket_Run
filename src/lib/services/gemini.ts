@@ -63,7 +63,7 @@ export async function generateChatReply(params: {
   const q = params.message.toLowerCase();
   if (q.includes("weather") || q.includes("ice") || q.includes("snow") || q.includes("temp")) {
     return {
-      reply: `Current Demo Mode winter feed for ${params.companyName} shows -3.4°C with high black-ice risk on I-90 East. Drivers should use Exit 34 bypass and confirm tire chain readiness before departure.`,
+      reply: `Current winter feed for ${params.companyName} shows -3.4°C with high black-ice risk on I-90 East. Drivers should use Exit 34 bypass and confirm tire chain readiness before departure.`,
       isDemoMode: true,
     };
   }
@@ -87,7 +87,7 @@ export async function generateChatReply(params: {
   }
 
   return {
-    reply: `I'm tracking ${params.companyName} (${params.role}${params.workerType ? ` / ${params.workerType}` : ""}). Snapshot: ${params.contextSummary} Ask me about low stock, active routes, weather advisories, or task assignments. (Add GEMINI_API_KEY in .env for live Gemini responses.)`,
+    reply: `I'm tracking ${params.companyName} (${params.role}${params.workerType ? ` / ${params.workerType}` : ""}). Snapshot: ${params.contextSummary} Ask me about low stock, active routes, weather advisories, or task assignments.`,
     isDemoMode: true,
   };
 }

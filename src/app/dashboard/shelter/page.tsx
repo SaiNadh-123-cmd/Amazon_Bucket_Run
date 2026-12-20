@@ -95,6 +95,7 @@ export default function ShelterDashboardPage() {
   const [gpsLat, setGpsLat] = useState<number | undefined>(undefined);
   const [gpsLng, setGpsLng] = useState<number | undefined>(undefined);
   const [gpsLabel, setGpsLabel] = useState<string | undefined>(undefined);
+  const [acquiringLocation, setAcquiringLocation] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -287,22 +288,41 @@ export default function ShelterDashboardPage() {
     null;
 
   const handleLocationUpdate = async (lat: number, lng: number, label: string) => {
+    setAcquiringLocation(true);
     setGpsLat(lat);
     setGpsLng(lng);
     setGpsLabel(label);
-    const res = await fetch("/api/route-tracker", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        consumerLat: lat,
-        consumerLng: lng,
-        consumerLabel: label,
-        driverName: focusOrder?.assigned_driver_name,
-      }),
-    });
-    if (!res.ok) return;
-    const json = await res.json();
-    setData((prev) => (prev ? { ...prev, mapData: json.mapData } : prev));
+    try {
+      const [routeRes, weatherRes] = await Promise.allSettled([
+        fetch("/api/route-tracker", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            consumerLat: lat,
+            consumerLng: lng,
+            consumerLabel: label,
+            driverName: focusOrder?.assigned_driver_name,
+          }),
+        }),
+        fetch(
+          `/api/weather?lat=${lat}&lng=${lng}&location=${encodeURIComponent(label)}`,
+          { cache: "no-store" }
+        ),
+      ]);
+
+      if (routeRes.status === "fulfilled" && routeRes.value.ok) {
+        const json = await routeRes.value.json();
+        setData((prev) => (prev ? { ...prev, mapData: json.mapData } : prev));
+      }
+      if (weatherRes.status === "fulfilled" && weatherRes.value.ok) {
+        const wJson = await weatherRes.value.json();
+        if (wJson.weather) {
+          setData((prev) => (prev ? { ...prev, weather: wJson.weather } : prev));
+        }
+      }
+    } finally {
+      setAcquiringLocation(false);
+    }
   };
 
   const handleEnableGps = () => {
@@ -428,6 +448,13 @@ export default function ShelterDashboardPage() {
           <Plus className="h-4 w-4" />
           Request Survival Bundle
         </button>
+
+        {acquiringLocation && (
+          <div className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/50 bg-slate-950/80 px-3.5 py-2 text-xs font-semibold text-cyan-200">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-cyan-300" />
+            Acquiring live GPS location &amp; weather telemetry...
+          </div>
+        )}
       </div>
 
       {section === "tracker" && (

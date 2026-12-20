@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, Thermometer, Wrench } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Plus, Thermometer, Wrench, X } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import type { FleetVehicle, VehicleStatus } from "@/types/domain";
 
@@ -249,6 +249,49 @@ export function TrucksFleetHealth({
   const { showToast } = useToast();
   const displayFleet = fleet.length > 0 ? fleet : DEFAULT_FIVE_TRUCKS;
   const [updatingId, setUpdatingId] = useState<string | null>(null);
+  const [addModalOpen, setAddModalOpen] = useState(false);
+  const [newCode, setNewCode] = useState("");
+  const [newDriver, setNewDriver] = useState("");
+  const [newSpeed, setNewSpeed] = useState("30");
+  const [adding, setAdding] = useState(false);
+  const [localAdded, setLocalAdded] = useState<FleetVehicle[]>([]);
+  const allVehicles = [...displayFleet, ...localAdded];
+
+  const handleAddVehicle = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCode.trim() || adding) return;
+    setAdding(true);
+    try {
+      const res = await fetch("/api/fleet/vehicles", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vehicle_code: newCode.trim().toUpperCase(),
+          driver_name: newDriver.trim() || "Unassigned Pool",
+          avg_speed_kmh: Number(newSpeed) || 30,
+          status: "Available",
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.vehicle) {
+        setLocalAdded((prev) => [...prev, json.vehicle]);
+        setNewCode("");
+        setNewDriver("");
+        setNewSpeed("30");
+        setAddModalOpen(false);
+        showToast({
+          variant: "success",
+          title: `Vehicle ${json.vehicle.vehicle_code} added`,
+          description: "Synced to fleet telemetry across all dashboards.",
+        });
+        await onRefresh();
+      } else {
+        showToast({ variant: "error", title: "Could not add vehicle", description: json.error });
+      }
+    } finally {
+      setAdding(false);
+    }
+  };
   const [tempHistory, setTempHistory] = useState<Record<string, number[]>>(() => {
     const init: Record<string, number[]> = {};
     for (const v of displayFleet) {
@@ -314,16 +357,26 @@ export function TrucksFleetHealth({
         <div>
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
             <Wrench className="h-4 w-4 text-sky-400" />
-            Trucks &amp; Fleet Health Telemetry ({displayFleet.length} Vehicles)
+            Trucks &amp; Fleet Health Telemetry ({allVehicles.length} Vehicles)
           </h2>
           <p className="text-[11px] text-slate-300">
             Realistic diesel coolant monitoring (Normal: 82–94°C • Warning: 95–102°C • Critical: 103–115°C)
           </p>
         </div>
+        {canManage && (
+          <button
+            type="button"
+            onClick={() => setAddModalOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#007CC3] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#008be0]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Vehicle / Truck
+          </button>
+        )}
       </div>
 
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-        {displayFleet.map((v) => {
+        {allVehicles.map((v) => {
           const temps = tempHistory[v.id] ?? [baseTempForStatus(v.status)];
           const latestTemp = temps[temps.length - 1] ?? 86;
           const cond = conditionLabel(v.status, latestTemp);
@@ -386,6 +439,71 @@ export function TrucksFleetHealth({
           );
         })}
       </div>
+
+      {addModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
+          <div className="w-full max-w-md rounded-2xl border border-sky-400/45 bg-slate-950 p-5 space-y-4 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-bold text-white">Add Vehicle / Truck</h3>
+              <button
+                type="button"
+                onClick={() => setAddModalOpen(false)}
+                className="rounded-lg p-1 text-slate-300 hover:bg-slate-800 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <form onSubmit={handleAddVehicle} className="space-y-3">
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-200">
+                  Vehicle Code
+                </label>
+                <input
+                  type="text"
+                  required
+                  placeholder="ARO-TRK-06"
+                  value={newCode}
+                  onChange={(e) => setNewCode(e.target.value)}
+                  className="auth-input w-full rounded-xl px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-200">
+                  Assigned Driver (optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Driver Name or Standby Pool"
+                  value={newDriver}
+                  onChange={(e) => setNewDriver(e.target.value)}
+                  className="auth-input w-full rounded-xl px-3 py-2 text-sm"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-semibold text-slate-200">
+                  Average Speed (km/h)
+                </label>
+                <input
+                  type="number"
+                  min={10}
+                  max={100}
+                  value={newSpeed}
+                  onChange={(e) => setNewSpeed(e.target.value)}
+                  className="auth-input w-full rounded-xl px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={adding}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#007CC3] py-2.5 text-sm font-semibold text-white hover:bg-[#008be0] disabled:opacity-60"
+              >
+                {adding && <Loader2 className="h-4 w-4 animate-spin" />}
+                Add Truck to Fleet
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

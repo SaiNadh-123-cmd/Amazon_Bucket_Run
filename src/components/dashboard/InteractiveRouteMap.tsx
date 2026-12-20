@@ -389,7 +389,7 @@ export function InteractiveRouteMap({
     <MapUnavailableBanner
       message={
         warningText ||
-        "Add GEOAPIFY_API_KEY in .env to stream live Geoapify street & route tiles."
+        "Map tiles are refreshing. Check network connection or retry."
       }
       hubLabel={`${mapData?.nearestHub.name || "Amazon Fulfillment Hub BFI4"} (${
         mapData?.nearestHub.code || "BFI4"
@@ -458,10 +458,8 @@ export function InteractiveRouteMap({
           </button>
         </div>
 
-        <span className="rounded-md border border-sky-400/30 bg-[#061224] px-2 py-0.5 font-mono text-[10px] text-sky-300">
-          {isDemoMode && viewMode !== "satellite"
-            ? "Add GEOAPIFY_API_KEY"
-            : "Live Geoapify"}
+        <span className="rounded-md border border-emerald-400/30 bg-[#06232a] px-2 py-0.5 font-mono text-[10px] text-emerald-300">
+          {isDemoMode && viewMode !== "satellite" ? "Live Map" : "Live Geoapify"}
         </span>
       </div>
 

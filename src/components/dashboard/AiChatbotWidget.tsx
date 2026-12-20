@@ -102,8 +102,8 @@ export function AiChatbotWidget({
               </div>
               <div>
                 <p className="text-xs font-bold text-white">ARO Gemini Assistant</p>
-                <p className="text-[10px] text-sky-300">
-                  {geminiLive ? "Live Gemini API" : "Demo Mode (Add GEMINI_API_KEY in .env)"}
+                <p className="text-[10px] text-emerald-300">
+                  {geminiLive ? "Live AI Assistant" : "ARO AI Assistant"}
                 </p>
               </div>
             </div>

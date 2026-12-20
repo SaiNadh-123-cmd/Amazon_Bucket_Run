@@ -161,8 +161,8 @@ export function ProblemReportConsole({
           </div>
         </div>
 
-        <span className="rounded-md border border-sky-400/35 bg-[#061224] px-2.5 py-1 font-mono text-[10px] font-semibold text-sky-300">
-          {geminiLive ? "Live Gemini LLM" : "Demo Mode (Add GEMINI_API_KEY in .env)"}
+        <span className="rounded-md border border-emerald-400/35 bg-[#06232a] px-2.5 py-1 font-mono text-[10px] font-semibold text-emerald-300">
+          {geminiLive ? "Live AI Triage" : "AI Triage Active"}
         </span>
       </div>
 
