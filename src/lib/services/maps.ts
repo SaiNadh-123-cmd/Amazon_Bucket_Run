@@ -146,10 +146,10 @@ export function getTileUrls(apiKey: string | null) {
       "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
     general: apiKey
       ? `https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${apiKey}`
-      : null,
+      : "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
     shortest: apiKey
       ? `https://maps.geoapify.com/v1/tile/dark-matter/{z}/{x}/{y}.png?apiKey=${apiKey}`
-      : null,
+      : "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
   };
 }
 

@@ -83,6 +83,112 @@ function MapUnavailableBanner({
   );
 }
 
+const OSM_FALLBACK_TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
+const ESRI_SATELLITE_TILE_URL =
+  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}";
+const CARTO_DARK_TILE_URL =
+  "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png";
+
+const DEFAULT_HUB_LAT = 47.417;
+const DEFAULT_HUB_LNG = -122.245;
+
+function getClientMapsApiKey(): string {
+  return (
+    process.env.NEXT_PUBLIC_MAPS_API_KEY ||
+    process.env.NEXT_PUBLIC_GEOAPIFY_API_KEY ||
+    ""
+  ).trim();
+}
+
+function getClientTileUrls() {
+  const apiKey = getClientMapsApiKey();
+  if (apiKey) {
+    return {
+      general: `https://maps.geoapify.com/v1/tile/osm-bright/{z}/{x}/{y}.png?apiKey=${encodeURIComponent(apiKey)}`,
+      satellite: ESRI_SATELLITE_TILE_URL,
+      shortest: `https://maps.geoapify.com/v1/tile/dark-matter/{z}/{x}/{y}.png?apiKey=${encodeURIComponent(apiKey)}`,
+    };
+  }
+  return {
+    general: OSM_FALLBACK_TILE_URL,
+    satellite: ESRI_SATELLITE_TILE_URL,
+    shortest: CARTO_DARK_TILE_URL,
+  };
+}
+
+function getFallbackTileUrl(viewMode: MapViewMode): string {
+  return viewMode === "satellite" ? ESRI_SATELLITE_TILE_URL : OSM_FALLBACK_TILE_URL;
+}
+
+function buildDefaultStandbyMapData(): GeoapifyMapData {
+  return {
+    origin: {
+      label: "Amazon Fulfillment Hub BFI4",
+      lat: DEFAULT_HUB_LAT,
+      lng: DEFAULT_HUB_LNG,
+    },
+    destination: {
+      label: "Partner Shelter Zone",
+      lat: DEFAULT_HUB_LAT,
+      lng: DEFAULT_HUB_LNG,
+    },
+    nearestHub: {
+      id: "hub-bfi4",
+      name: "Amazon Fulfillment Hub BFI4",
+      code: "BFI4",
+      city: "Seattle / Kent, WA",
+      lat: DEFAULT_HUB_LAT,
+      lng: DEFAULT_HUB_LNG,
+      straightLineKm: 0,
+    },
+    routeLine: [],
+    distanceKm: null,
+    durationMin: null,
+    hasActiveDelivery: false,
+    tileUrls: getClientTileUrls(),
+    driver: {
+      name: "Elena Vance",
+      initials: "EV",
+      vehicleId: "ARO-TRK-01",
+      plateNumber: "WA-ARO-104",
+      phone: "+1 (206) 555-0148",
+      dispatchStatus: "Standby",
+    },
+    isDemoMode: !getClientMapsApiKey(),
+  };
+}
+
+function normalizeMapData(input: GeoapifyMapData | null): GeoapifyMapData {
+  const base = buildDefaultStandbyMapData();
+  if (!input) return base;
+  const hubLat = Number.isFinite(input.nearestHub?.lat) ? input.nearestHub.lat : DEFAULT_HUB_LAT;
+  const hubLng = Number.isFinite(input.nearestHub?.lng) ? input.nearestHub.lng : DEFAULT_HUB_LNG;
+  const originLat = Number.isFinite(input.origin?.lat) ? input.origin.lat : hubLat;
+  const originLng = Number.isFinite(input.origin?.lng) ? input.origin.lng : hubLng;
+  const destLat = Number.isFinite(input.destination?.lat) ? input.destination.lat : hubLat;
+  const destLng = Number.isFinite(input.destination?.lng) ? input.destination.lng : hubLng;
+  const clientTiles = getClientTileUrls();
+  return {
+    ...base,
+    ...input,
+    origin: { ...base.origin, ...input.origin, lat: originLat, lng: originLng },
+    destination: { ...base.destination, ...input.destination, lat: destLat, lng: destLng },
+    nearestHub: {
+      ...base.nearestHub,
+      ...input.nearestHub,
+      name: input.nearestHub?.name || base.nearestHub.name,
+      code: input.nearestHub?.code || base.nearestHub.code,
+      lat: hubLat,
+      lng: hubLng,
+    },
+    tileUrls: {
+      general: input.tileUrls?.general || clientTiles.general,
+      satellite: input.tileUrls?.satellite || clientTiles.satellite,
+      shortest: input.tileUrls?.shortest || clientTiles.shortest,
+    },
+  };
+}
+
 function GeoapifyLeafletCanvas({
   mapData,
   viewMode,
@@ -99,6 +205,7 @@ function GeoapifyLeafletCanvas({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<import("leaflet").Map | null>(null);
   const tileLayerRef = useRef<import("leaflet").TileLayer | null>(null);
+  const [useFallbackTiles, setUseFallbackTiles] = useState(false);
 
   const activeLine = useMemo<[number, number][]>(() => {
     if (!mapData.hasActiveDelivery || showWorldDefault) return [];
@@ -109,12 +216,17 @@ function GeoapifyLeafletCanvas({
   }, [mapData.hasActiveDelivery, mapData.routeLine, reroute, showWorldDefault]);
 
   const activeTileUrl = useMemo(() => {
-    if (viewMode === "satellite") return mapData.tileUrls.satellite;
+    if (useFallbackTiles) return getFallbackTileUrl(viewMode);
+    if (viewMode === "satellite") return mapData.tileUrls.satellite || ESRI_SATELLITE_TILE_URL;
     if (viewMode === "general") {
-      return mapData.tileUrls.general || mapData.tileUrls.shortest || mapData.tileUrls.satellite;
+      return mapData.tileUrls.general || OSM_FALLBACK_TILE_URL;
     }
-    return mapData.tileUrls.shortest || mapData.tileUrls.general || mapData.tileUrls.satellite;
-  }, [mapData.tileUrls, viewMode]);
+    return mapData.tileUrls.shortest || CARTO_DARK_TILE_URL;
+  }, [mapData.tileUrls, useFallbackTiles, viewMode]);
+
+  useEffect(() => {
+    setUseFallbackTiles(false);
+  }, [viewMode]);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -148,14 +260,21 @@ function GeoapifyLeafletCanvas({
 
       if (activeTileUrl) {
         let initialTileErrors = 0;
+        let swapped = false;
         const initialLayer = L.tileLayer(activeTileUrl, {
           maxZoom: 19,
           crossOrigin: true,
         });
         initialLayer.on("tileerror", () => {
           initialTileErrors += 1;
-          if (initialTileErrors >= 6) {
-            onTileError("Geoapify tile feed returned an error or rate limit.");
+          if (initialTileErrors >= 3 && !swapped) {
+            const fallbackUrl = getFallbackTileUrl(viewMode);
+            if (activeTileUrl !== fallbackUrl) {
+              swapped = true;
+              setUseFallbackTiles(true);
+            } else if (initialTileErrors >= 10) {
+              onTileError("Map tile feed could not be reached. Check network connection.");
+            }
           }
         });
         initialLayer.addTo(map);
@@ -255,6 +374,7 @@ function GeoapifyLeafletCanvas({
       }
 
       let tileErrors = 0;
+      let swapped = false;
       const layer = L.tileLayer(activeTileUrl, {
         maxZoom: 19,
         crossOrigin: true,
@@ -262,8 +382,14 @@ function GeoapifyLeafletCanvas({
 
       layer.on("tileerror", () => {
         tileErrors += 1;
-        if (tileErrors >= 6) {
-          onTileError("Geoapify tile feed returned an error or rate limit.");
+        if (tileErrors >= 3 && !swapped) {
+          const fallbackUrl = getFallbackTileUrl(viewMode);
+          if (activeTileUrl !== fallbackUrl) {
+            swapped = true;
+            setUseFallbackTiles(true);
+          } else if (tileErrors >= 10) {
+            onTileError("Map tile feed could not be reached. Check network connection.");
+          }
         }
       });
 
@@ -275,7 +401,7 @@ function GeoapifyLeafletCanvas({
     return () => {
       cancelled = true;
     };
-  }, [activeTileUrl, onTileError]);
+  }, [activeTileUrl, onTileError, viewMode]);
 
   return <div ref={containerRef} className="h-72 w-full z-10 bg-[#0b1f3a]" />;
 }
@@ -299,17 +425,18 @@ export function InteractiveRouteMap({
   const [tileErrorMsg, setTileErrorMsg] = useState<string | null>(null);
   const [localLocated, setLocalLocated] = useState(false);
 
+  const resolvedMapData = useMemo(() => normalizeMapData(mapData), [mapData]);
   const [detectingLoc, setDetectingLoc] = useState(false);
   const [locNotice, setLocNotice] = useState<string | null>(null);
   const [showManualCoords, setShowManualCoords] = useState(false);
   const [manualLat, setManualLat] = useState(
-    String(mapData?.destination.lat ?? 47.4167)
+    String(resolvedMapData.destination.lat)
   );
   const [manualLng, setManualLng] = useState(
-    String(mapData?.destination.lng ?? -122.2448)
+    String(resolvedMapData.destination.lng)
   );
 
-  const hasActiveDelivery = Boolean(mapData?.hasActiveDelivery);
+  const hasActiveDelivery = Boolean(resolvedMapData.hasActiveDelivery);
   const isLocated = Boolean(locationEnabled || localLocated || hasActiveDelivery);
   const showWorldDefault = allowLocationDetection && !isLocated;
 
@@ -546,12 +673,12 @@ export function InteractiveRouteMap({
       )}
 
       <MapErrorBoundary fallback={fallbackBanner}>
-        {!mapData || tileErrorMsg ? (
+        {tileErrorMsg ? (
           fallbackBanner
         ) : (
           <div className="relative">
             <GeoapifyLeafletCanvas
-              mapData={mapData}
+              mapData={resolvedMapData}
               viewMode={viewMode}
               showWorldDefault={showWorldDefault}
               reroute={reroute}
@@ -584,8 +711,7 @@ export function InteractiveRouteMap({
             <div>
               <div className="flex flex-wrap items-center gap-2">
                 <p className="text-xs font-bold text-white">
-                  {mapData?.nearestHub.name || "Amazon Fulfillment Hub BFI4"} (
-                  {mapData?.nearestHub.code || "BFI4"})
+                  {resolvedMapData.nearestHub.name} ({resolvedMapData.nearestHub.code})
                 </p>
                 <span className="rounded-md border border-sky-400/40 bg-[#0b2342] px-2 py-0.5 font-mono text-[10px] font-bold text-sky-300">
                   Status: Standby
@@ -594,8 +720,8 @@ export function InteractiveRouteMap({
               <p className="mt-0.5 text-[11px] text-slate-300">
                 Coordinates:{" "}
                 <span className="font-mono text-slate-200">
-                  {mapData?.nearestHub.lat.toFixed(4)},{" "}
-                  {mapData?.nearestHub.lng.toFixed(4)}
+                  {resolvedMapData.nearestHub.lat.toFixed(4)},{" "}
+                  {resolvedMapData.nearestHub.lng.toFixed(4)}
                 </span>{" "}
                 • No active dispatch on the road.
               </p>
