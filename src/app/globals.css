@@ -275,17 +275,26 @@ main section:hover {
 }
 
 /* ============================================================================
- * Global High-Contrast Input Text Visibility Fix
- * Ensures every <input>, <textarea>, and <select> renders crisp white text
- * and a visible sky-blue caret across all dark-theme forms and modals.
+ * Global High-Contrast Input Text Visibility & Autofill Fix
+ * Applies to EVERY <input>, <select>, and <textarea> across the entire app.
  * ============================================================================ */
-input,
-textarea,
-select {
-  color: #f8fafc !important;
-  -webkit-text-fill-color: #f8fafc !important;
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]),
+select,
+textarea {
+  color: #ffffff !important;
+  -webkit-text-fill-color: #ffffff !important;
+  background-color: #0f172a !important;
+  border-color: #334155 !important;
   caret-color: #38bdf8 !important;
   opacity: 1 !important;
+}
+
+input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):focus,
+select:focus,
+textarea:focus {
+  outline: none !important;
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35) !important;
 }
 
 input::placeholder,
@@ -295,7 +304,17 @@ textarea::placeholder {
   opacity: 1 !important;
 }
 
-select option {
-  background-color: #07182e;
-  color: #f8fafc;
+input:-webkit-autofill,
+input:-webkit-autofill:hover,
+input:-webkit-autofill:focus,
+select:-webkit-autofill,
+textarea:-webkit-autofill {
+  -webkit-text-fill-color: #ffffff !important;
+  -webkit-box-shadow: 0 0 0 1000px #0f172a inset !important;
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+option {
+  background-color: #0f172a;
+  color: #ffffff;
 }
