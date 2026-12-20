@@ -11,10 +11,13 @@ import {
   X,
 } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
+import { FactoryGuardPredictions } from "@/components/dashboard/FactoryGuardPredictions";
 import { InteractiveRouteMap } from "@/components/dashboard/InteractiveRouteMap";
+import { ReliefProvidersPanel } from "@/components/dashboard/ReliefProvidersPanel";
 import { ShelterAiRequestConsole } from "@/components/dashboard/ShelterAiRequestConsole";
 import { WeatherAdvisoryCard } from "@/components/dashboard/WeatherAdvisoryCard";
 import { useToast } from "@/components/ToastProvider";
+import { useSupabaseRealtime } from "@/lib/use-supabase-realtime";
 import type {
   ApiModeStatus,
   GeoapifyMapData,
@@ -71,7 +74,7 @@ export default function ShelterDashboardPage() {
   const { showToast } = useToast();
   const [data, setData] = useState<ShelterPayload | null>(null);
   const [section, setSection] = useState<
-    "tracker" | "history" | "catalog" | "problem-report"
+    "tracker" | "history" | "catalog" | "providers" | "predictions" | "problem-report"
   >("tracker");
   const [reroute, setReroute] = useState<ReroutePlan | null>(null);
   const [orderModalOpen, setOrderModalOpen] = useState(false);
@@ -161,6 +164,10 @@ export default function ShelterDashboardPage() {
     loadData();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useSupabaseRealtime(() => {
+    void loadData();
+  }, "aro-shelter-realtime");
 
   const handleRequestBundle = async (e: FormEvent) => {
     e.preventDefault();
@@ -368,7 +375,15 @@ export default function ShelterDashboardPage() {
       subtitle={`Request survival bundles from ${data.user.companyName}, track inbound relief missions, and view corridor weather.`}
       activeSection={section}
       onSelectNav={(id) =>
-        setSection(id as "tracker" | "history" | "catalog" | "problem-report")
+        setSection(
+          id as
+            | "tracker"
+            | "history"
+            | "catalog"
+            | "providers"
+            | "predictions"
+            | "problem-report"
+        )
       }
       onProblemReroute={(plan) => {
         setReroute(plan);
@@ -376,9 +391,11 @@ export default function ShelterDashboardPage() {
       }}
       onStateMutated={() => void loadData()}
       navItems={[
-        { id: "tracker", label: "Inbound Relief Map" },
-        { id: "history", label: "Mission History" },
-        { id: "catalog", label: "Survival Bundles" },
+        { id: "tracker", label: "Relief Map" },
+        { id: "history", label: "History" },
+        { id: "catalog", label: "Bundles" },
+        { id: "providers", label: "Relief Providers" },
+        { id: "predictions", label: "Predictions" },
       ]}
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -539,6 +556,17 @@ export default function ShelterDashboardPage() {
             )}
           </section>
         </>
+      )}
+
+      {section === "providers" && (
+        <ReliefProvidersPanel gpsLat={gpsLat} gpsLng={gpsLng} />
+      )}
+
+      {section === "predictions" && (
+        <FactoryGuardPredictions
+          variant="shelter"
+          onQuickDispatch={() => setOrderModalOpen(true)}
+        />
       )}
 
       {section === "history" && (

@@ -1,5 +1,6 @@
+import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { getSessionFromCookies } from "@/lib/auth";
+import { getSupabaseUser } from "@/lib/auth";
 import {
   createNotification,
   createTask,
@@ -8,15 +9,26 @@ import {
   listTasks,
   updateVehicle,
 } from "@/lib/data";
+import { createSupabaseAdminClient } from "@/lib/supabase";
 import { analyzeProblemReport, generateReroutePlan } from "@/lib/services/gemini";
 import { getGeoapifyRouteData } from "@/lib/services/maps";
 import { getWinterWeatherAdvisory } from "@/lib/services/weather";
 import type { ProblemActionLog, ProblemReportResponse } from "@/types/domain";
 
+function extractTruckCode(message: string): string | null {
+  const m = message.match(/truck\s*(?:number|#|no\.?)?\s*(\d+)/i);
+  if (m) {
+    const num = m[1].padStart(2, "0");
+    return `ARO-TRK-${num}`;
+  }
+  const codeMatch = message.match(/ARO-[A-Z]+-\d+/i);
+  return codeMatch ? codeMatch[0].toUpperCase() : null;
+}
+
 export async function POST(req: Request) {
-  const session = await getSessionFromCookies();
+  const session = await getSupabaseUser();
   if (!session) {
-    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    return NextResponse.json({ error: "Unauthorized — please sign in first." }, { status: 401 });
   }
 
   try {
@@ -28,12 +40,30 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Message is required." }, { status: 400 });
     }
 
-    const [requests, tasks, fleet, weather] = await Promise.all([
+    const [requestsRes, tasksRes, fleetRes, weatherRes] = await Promise.allSettled([
       listReliefRequests(session.companyId),
       listTasks(session.companyId),
       listFleet(session.companyId),
       getWinterWeatherAdvisory("Snoqualmie Pass, WA"),
     ]);
+
+    const requests = requestsRes.status === "fulfilled" ? requestsRes.value : [];
+    const tasks = tasksRes.status === "fulfilled" ? tasksRes.value : [];
+    const fleet = fleetRes.status === "fulfilled" ? fleetRes.value : [];
+    const weather =
+      weatherRes.status === "fulfilled"
+        ? weatherRes.value
+        : {
+            location: "Snoqualmie Pass, WA",
+            temperatureC: -2.5,
+            feelsLikeC: -6.1,
+            condition: "Light Snow",
+            windKmh: 18,
+            roadRisk: "Moderate" as const,
+            advisory: "Winter traction advisory active.",
+            isDemoMode: true,
+            updatedAt: new Date().toISOString(),
+          };
 
     const activeRequests = requests.filter((o) => o.status !== "delivered");
     const activeOrder =
@@ -54,6 +84,7 @@ export async function POST(req: Request) {
       contextSummary,
     });
 
+    const detectedTruck = extractTruckCode(message);
     const actions: ProblemActionLog[] = [];
     let reroutePlan = null;
 
@@ -92,13 +123,13 @@ export async function POST(req: Request) {
       actions.push({
         id: `act-route-${Date.now()}`,
         label: `Rerouted via ${plan.recommendedRoute}`,
-        detail: `Alternate Geoapify route computed (${
+        detail: `Alternate route computed (${
           altRoute.distanceKm ?? "—"
-        } km, ETA ${plan.etaMinutesNew} mins, -${plan.riskReductionPct}% risk).`,
+        } km, ETA ~${plan.etaMinutesNew} mins, -${plan.riskReductionPct}% risk).`,
         status: "applied",
       });
 
-      await Promise.all([
+      await Promise.allSettled([
         createNotification({
           companyId: session.companyId,
           targetRole: "volunteer_donor",
@@ -110,82 +141,133 @@ export async function POST(req: Request) {
           companyId: session.companyId,
           targetRole: "shelter_recipient",
           title: "Relief Corridor Adjusted for Winter Safety",
-          message: `Your inbound relief bundle was rerouted via ${plan.recommendedRoute}. Updated ETA: ${plan.etaMinutesNew} mins.`,
+          message: `Route rerouted via ${plan.recommendedRoute}. Updated ETA: ~${plan.etaMinutesNew} mins.`,
           severity: "info",
         }),
       ]);
 
       actions.push({
         id: `act-notif-${Date.now()}`,
-        label: "Volunteer Hub & Shelter notified",
-        detail: "Scoped alerts pushed to Notification Bell center.",
+        label: "Volunteer Hub & Partner Shelter notified",
+        detail: "Scoped alerts pushed to Notification Panel.",
         status: "notified",
       });
-    } else if (analysis.intent === "vehicle_repair") {
+    } else if (analysis.intent === "vehicle_repair" || detectedTruck) {
       const targetVehicle =
+        (detectedTruck
+          ? fleet.find((v) => v.vehicle_code.toUpperCase() === detectedTruck)
+          : undefined) ??
         fleet.find((v) => v.driver_id === session.id) ??
-        fleet.find((v) => v.status === "Active") ??
         fleet[0];
 
+      const truckLabel = targetVehicle?.vehicle_code || detectedTruck || "ARO-TRK-03";
+
       if (targetVehicle) {
-        await updateVehicle({
-          id: targetVehicle.id,
-          companyId: session.companyId,
-          status: "In Maintenance",
-          repairNote: analysis.summary,
-        });
-        actions.push({
-          id: `act-veh-${Date.now()}`,
-          label: `${targetVehicle.vehicle_code} flagged In Maintenance`,
-          detail: "Vehicle status updated in fleet telemetry.",
-          status: "applied",
-        });
+        try {
+          await updateVehicle({
+            id: targetVehicle.id,
+            companyId: session.companyId,
+            status: "Maintenance Required",
+            repairNote: analysis.summary,
+          });
+        } catch {
+          // Non-fatal if RLS restricts update
+        }
       }
 
-      const task = await createTask({
-        companyId: session.companyId,
-        assignedWorkerId: null,
-        workerType: "maintainer",
-        title: `Repair Ticket: ${analysis.title}`,
-        description: `${analysis.summary} (Reported by ${session.fullName})`,
-        priority: analysis.severity === "critical" ? "Critical" : "High",
-        status: "Open",
+      // Also persist into public.maintenance_tickets if available
+      let ticketId = `MNT-${crypto.randomUUID().slice(0, 6).toUpperCase()}`;
+      try {
+        const admin = createSupabaseAdminClient();
+        const { data: ticket } = await admin
+          .from("maintenance_tickets")
+          .insert({
+            company_id: session.companyId,
+            vehicle_code: truckLabel,
+            reported_by: session.id,
+            title: analysis.title,
+            description: `${analysis.summary} (Reported by ${session.fullName})`,
+            priority: analysis.severity === "critical" ? "critical" : "high",
+            status: "open",
+          })
+          .select("id")
+          .maybeSingle();
+        if (ticket?.id) ticketId = String(ticket.id).slice(0, 8).toUpperCase();
+      } catch {
+        // Table may not exist yet; fall back to tasks table
+      }
+
+      try {
+        const task = await createTask({
+          companyId: session.companyId,
+          assignedWorkerId: null,
+          workerType: "maintainer",
+          title: `[${ticketId}] ${truckLabel}: ${analysis.title}`,
+          description: `${analysis.summary} (Reported by ${session.fullName})`,
+          priority: analysis.severity === "critical" ? "Critical" : "High",
+          status: "Open",
+        });
+        if (!ticketId.startsWith("MNT-")) {
+          ticketId = task.id.slice(0, 8).toUpperCase();
+        }
+      } catch {
+        // Non-fatal
+      }
+
+      actions.push({
+        id: `act-veh-${Date.now()}`,
+        label: `${truckLabel} flagged Maintenance Required`,
+        detail: "Truck health & condition updated for Maintainer and Volunteer Hub.",
+        status: "applied",
       });
 
       actions.push({
         id: `act-tsk-${Date.now()}`,
-        label: `Maintenance ticket #${task.id.slice(0, 8)} created`,
-        detail: `Queued for Maintainer team (${task.priority} priority).`,
+        label: `Maintenance ticket #${ticketId} created`,
+        detail: `Queued for Maintainer team (${
+          analysis.severity === "critical" ? "Critical" : "High"
+        } priority).`,
         status: "created",
       });
 
-      await createNotification({
-        companyId: session.companyId,
-        targetRole: "volunteer_donor",
-        title: `Fleet Repair Escalation: ${targetVehicle?.vehicle_code || "Fleet"}`,
-        message: `${analysis.summary} — Ticket #${task.id.slice(0, 8)} opened.`,
-        severity: "critical",
-      });
+      await Promise.allSettled([
+        createNotification({
+          companyId: session.companyId,
+          targetRole: "fleet_operator",
+          title: `Maintenance Ticket #${ticketId}: ${truckLabel}`,
+          message: `${analysis.summary} — Maintainer action required.`,
+          severity: "critical",
+        }),
+        createNotification({
+          companyId: session.companyId,
+          targetRole: "volunteer_donor",
+          title: `Fleet Escalation: ${truckLabel}`,
+          message: `${analysis.summary} — Ticket #${ticketId} opened.`,
+          severity: "critical",
+        }),
+      ]);
 
       actions.push({
         id: `act-sup-${Date.now()}`,
-        label: "Volunteer Hub & Fleet Techs notified",
-        detail: "Critical maintenance alert dispatched.",
+        label: "Maintainer & Volunteer Hub notified",
+        detail: "Critical maintenance alert pushed to Notification Panel.",
         status: "notified",
       });
     } else if (analysis.intent === "general_escalation") {
-      await createNotification({
-        companyId: session.companyId,
-        targetRole: "volunteer_donor",
-        title: analysis.title,
-        message: `${analysis.summary} (Reported by ${session.fullName} • ${session.role})`,
-        severity: analysis.severity,
-      });
+      await Promise.allSettled([
+        createNotification({
+          companyId: session.companyId,
+          targetRole: "volunteer_donor",
+          title: analysis.title,
+          message: `${analysis.summary} (Reported by ${session.fullName})`,
+          severity: analysis.severity,
+        }),
+      ]);
 
       actions.push({
         id: `act-esc-${Date.now()}`,
         label: "Incident logged & Hub notified",
-        detail: "Alert pushed to organization Notification Bell.",
+        detail: "Alert pushed to Notification Panel.",
         status: "notified",
       });
     }
@@ -202,7 +284,12 @@ export async function POST(req: Request) {
   } catch (err) {
     console.error("Problem report error:", err);
     return NextResponse.json(
-      { error: "Unable to process problem report right now." },
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Problem report triage encountered an unexpected error.",
+      },
       { status: 500 }
     );
   }

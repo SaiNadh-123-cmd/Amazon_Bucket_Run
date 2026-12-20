@@ -11,8 +11,10 @@ import {
 } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { InteractiveRouteMap } from "@/components/dashboard/InteractiveRouteMap";
+import { TrucksFleetHealth } from "@/components/dashboard/TrucksFleetHealth";
 import { WeatherAdvisoryCard } from "@/components/dashboard/WeatherAdvisoryCard";
 import { useToast } from "@/components/ToastProvider";
+import { useSupabaseRealtime } from "@/lib/use-supabase-realtime";
 import type {
   ApiModeStatus,
   FleetVehicle,
@@ -46,9 +48,9 @@ interface FleetPayload {
 export default function FleetOperationsDashboardPage() {
   const { showToast } = useToast();
   const [data, setData] = useState<FleetPayload | null>(null);
-  const [section, setSection] = useState<"workspace" | "tasks" | "problem-report">(
-    "workspace"
-  );
+  const [section, setSection] = useState<
+    "workspace" | "trucks" | "tasks" | "problem-report"
+  >("workspace");
   const [reroute, setReroute] = useState<ReroutePlan | null>(null);
   const [reroutingRequestId, setReroutingRequestId] = useState<string | null>(null);
   const [deliveringRequestId, setDeliveringRequestId] = useState<string | null>(null);
@@ -105,6 +107,10 @@ export default function FleetOperationsDashboardPage() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useSupabaseRealtime(() => {
+    void loadData();
+  }, "aro-fleet-realtime");
 
   const handleReroute = async (request: ReliefRequestRecord) => {
     if (reroutingRequestId) return;
@@ -296,7 +302,9 @@ export default function FleetOperationsDashboardPage() {
       title={headerCopy.title}
       subtitle={headerCopy.subtitle}
       activeSection={section}
-      onSelectNav={(id) => setSection(id as "workspace" | "tasks" | "problem-report")}
+      onSelectNav={(id) =>
+        setSection(id as "workspace" | "trucks" | "tasks" | "problem-report")
+      }
       onProblemReroute={(plan) => {
         setReroute(plan);
         setSection("workspace");
@@ -304,6 +312,7 @@ export default function FleetOperationsDashboardPage() {
       onStateMutated={() => void loadData()}
       navItems={[
         { id: "workspace", label: headerCopy.navLabel },
+        { id: "trucks", label: "Trucks & Health" },
         { id: "tasks", label: `Assigned Tasks (${data.tasks.length})` },
       ]}
     >
@@ -394,7 +403,36 @@ export default function FleetOperationsDashboardPage() {
                           {request.delivery_address}
                         </p>
 
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                          {(request.status === "accepted" || request.status === "pending") && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await fetch(`/api/orders/${request.id}/start`, {
+                                  method: "POST",
+                                });
+                                const json = await res.json();
+                                if (res.ok) {
+                                  showToast({
+                                    variant: "success",
+                                    title: "Delivery Started",
+                                    description: `Now in transit (${json.distanceKm?.toFixed?.(1) ?? "—"} km). All dashboards notified.`,
+                                  });
+                                  await loadData();
+                                } else {
+                                  showToast({
+                                    variant: "error",
+                                    title: "Could not start delivery",
+                                    description: json.error,
+                                  });
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#007CC3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#008be0]"
+                            >
+                              Start Delivery
+                            </button>
+                          )}
+
                           {request.status === "in_transit" && (
                             <button
                               type="button"
@@ -406,6 +444,33 @@ export default function FleetOperationsDashboardPage() {
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
                               )}
                               Confirm Delivery Complete
+                            </button>
+                          )}
+
+                          {request.status === "delivered" && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const res = await fetch(`/api/orders/${request.id}/hub-arrival`, {
+                                  method: "POST",
+                                });
+                                const json = await res.json();
+                                if (res.ok) {
+                                  showToast({
+                                    variant: "success",
+                                    title: json.autoAssignedId
+                                      ? "Arrived at Hub — Auto-Dispatched Next!"
+                                      : "Arrived at Hub — Now Available",
+                                    description: json.autoAssignedId
+                                      ? "Queued request was automatically assigned to you."
+                                      : "You are ready for the next dispatch.",
+                                  });
+                                  await loadData();
+                                }
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/45 bg-[#07162a] px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-[#0b2342]"
+                            >
+                              Arrived at Hub
                             </button>
                           )}
 
@@ -603,6 +668,14 @@ export default function FleetOperationsDashboardPage() {
             </div>
           )}
         </>
+      )}
+
+      {section === "trucks" && (
+        <TrucksFleetHealth
+          fleet={data.fleet}
+          canManage={data.workerType === "maintainer"}
+          onRefresh={loadData}
+        />
       )}
 
       {section === "tasks" && (

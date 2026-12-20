@@ -19,6 +19,7 @@ export function AuthExperience() {
   const [password, setPassword] = useState("");
   const [lastFilledAccount, setLastFilledAccount] = useState<DemoAccount | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
 
   const handleCopyDemoCode = async () => {
     try {
@@ -54,14 +55,23 @@ export function AuthExperience() {
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden">
-      {/* Full-screen background video */}
+      {/* Solid dark-navy instant base layer (frame 0) + GPU-accelerated smooth video fade-in */}
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 z-0 bg-gradient-to-br from-[#040914] via-[#07162a] to-[#051020] pointer-events-none"
+      />
       <video
         aria-hidden="true"
         autoPlay
         loop
         muted
         playsInline
-        className="fixed inset-0 w-full h-full object-cover z-0 pointer-events-none"
+        preload="auto"
+        onPlaying={() => setVideoReady(true)}
+        style={{ transform: "translateZ(0)", willChange: "opacity, transform" }}
+        className={`fixed inset-0 w-full h-full object-cover z-0 pointer-events-none transition-opacity duration-500 ${
+          videoReady ? "opacity-100" : "opacity-0"
+        }`}
       >
         <source src="/gemini_generated_video_57a0bc0c.mp4" type="video/mp4" />
       </video>

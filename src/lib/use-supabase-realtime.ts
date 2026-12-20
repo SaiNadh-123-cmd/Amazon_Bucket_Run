@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { createSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase";
+import { createSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase-browser";
 
 /**
  * Subscribes to Supabase Realtime postgres_changes on `public.drivers` and

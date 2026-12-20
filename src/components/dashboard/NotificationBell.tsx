@@ -1,32 +1,100 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Bell, Check, CheckCheck, Info } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Bell,
+  Check,
+  CheckCheck,
+  CheckCircle2,
+  Info,
+  Package,
+  RotateCcw,
+  Truck,
+  Wrench,
+  X,
+} from "lucide-react";
+import { useToast } from "@/components/ToastProvider";
+import { createSupabaseBrowserClient, isSupabaseConfigured } from "@/lib/supabase-browser";
 import type { NotificationRecord } from "@/types/domain";
 
+function formatRelative(iso: string): string {
+  const diffSec = Math.max(1, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
+  if (diffSec < 60) return `${diffSec}s ago`;
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin}m ago`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h ago`;
+  return `${Math.floor(diffHr / 24)}d ago`;
+}
+
+function getEventIcon(n: NotificationRecord) {
+  const t = `${n.title} ${n.message}`.toLowerCase();
+  if (t.includes("maintenance") || t.includes("ticket") || t.includes("repair")) return Wrench;
+  if (t.includes("returning") || t.includes("hub")) return RotateCcw;
+  if (t.includes("delivered") || t.includes("completed")) return CheckCircle2;
+  if (t.includes("dispatch") || t.includes("transit") || t.includes("driver")) return Truck;
+  if (t.includes("request") || t.includes("prepare") || t.includes("stock")) return Package;
+  if (n.severity === "critical" || n.severity === "warning") return AlertTriangle;
+  return Info;
+}
+
 export function NotificationBell() {
+  const { showToast } = useToast();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationRecord[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const seenIdsRef = useRef<Set<string>>(new Set());
 
-  const loadNotifications = async () => {
+  const loadNotifications = useCallback(async (announceNew = false) => {
     try {
       const res = await fetch("/api/notifications", { cache: "no-store" });
       if (!res.ok) return;
       const data = await res.json();
-      setItems(data.notifications ?? []);
-      setUnreadCount(data.unreadCount ?? 0);
+      const nextItems: NotificationRecord[] = data.notifications ?? [];
+      if (announceNew && seenIdsRef.current.size > 0) {
+        const fresh = nextItems.find((n) => !n.is_read && !seenIdsRef.current.has(n.id));
+        if (fresh) {
+          showToast({
+            variant: fresh.severity === "critical" ? "error" : "info",
+            title: fresh.title,
+            description: fresh.message,
+          });
+        }
+      }
+      for (const n of nextItems) seenIdsRef.current.add(n.id);
+      setItems(nextItems);
+      setUnreadCount(data.unreadCount ?? nextItems.filter((n) => !n.is_read).length);
     } catch {
       // Ignore transient errors
     }
-  };
+  }, [showToast]);
 
   useEffect(() => {
-    loadNotifications();
-    const timer = window.setInterval(loadNotifications, 20_000);
+    void loadNotifications(false);
+    const timer = window.setInterval(() => void loadNotifications(true), 15_000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [loadNotifications]);
+
+  // Live Supabase Realtime subscription for incoming notifications
+  useEffect(() => {
+    if (!isSupabaseConfigured || typeof window === "undefined") return;
+    const supabase = createSupabaseBrowserClient();
+    const channel = supabase
+      .channel("aro-notifications-live")
+      .on(
+        "postgres_changes",
+        { event: "INSERT", schema: "public", table: "notifications" },
+        () => {
+          void loadNotifications(true);
+        }
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [loadNotifications]);
 
   useEffect(() => {
     const onOutside = (e: MouseEvent) => {
@@ -50,59 +118,71 @@ export function NotificationBell() {
     setUnreadCount(0);
   };
 
+  const hasCritical = items.some((n) => !n.is_read && n.severity === "critical");
+
   return (
     <div ref={containerRef} className="relative">
       <button
         type="button"
         onClick={() => {
           setOpen((v) => !v);
-          if (!open) loadNotifications();
+          if (!open) void loadNotifications(false);
         }}
-        aria-label="Open notifications"
+        aria-label="Open notifications panel"
         className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-sky-400/35 bg-[#081529] text-sky-200 transition hover:border-sky-300/60 hover:bg-[#0d2240]"
       >
         <Bell className="h-4 w-4" />
         {unreadCount > 0 && (
-          <span className="absolute -right-1 -top-1 flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold text-white">
+          <span
+            className={`absolute -right-1 -top-1 flex h-4.5 min-w-[18px] items-center justify-center rounded-full px-1 text-[10px] font-bold text-white ${
+              hasCritical ? "bg-rose-500 animate-pulse" : "bg-[#007CC3]"
+            }`}
+          >
             {unreadCount}
           </span>
         )}
       </button>
 
       {open && (
-        <div className="absolute right-0 mt-2 z-50 w-[340px] sm:w-[370px] overflow-hidden rounded-2xl border border-sky-400/45 bg-[#07162a] shadow-2xl">
-          <div className="flex items-center justify-between border-b border-sky-500/25 px-4 py-3">
+        <div className="fixed right-3 top-14 z-[100] w-[350px] sm:w-[390px] overflow-hidden rounded-2xl border border-sky-400/45 bg-[#07162a] shadow-2xl">
+          <div className="flex items-center justify-between border-b border-sky-500/25 bg-[#0b1f3a] px-4 py-3">
             <div>
               <h3 className="text-xs font-bold uppercase tracking-wider text-white">
-                Smart Notifications
+                Notification Panel
               </h3>
-              <p className="text-[11px] text-slate-400">
-                Scoped to your company &amp; role
+              <p className="text-[11px] text-slate-300">
+                Real-time alerts scoped to your role
               </p>
             </div>
-            {unreadCount > 0 && (
+            <div className="flex items-center gap-1.5">
+              {unreadCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => void markAll()}
+                  className="inline-flex items-center gap-1 rounded-lg border border-sky-400/30 bg-[#07162a] px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-[#112e54]"
+                >
+                  <CheckCheck className="h-3 w-3" />
+                  Mark all
+                </button>
+              )}
               <button
                 type="button"
-                onClick={markAll}
-                className="inline-flex items-center gap-1 rounded-lg border border-sky-400/30 bg-[#0b1f3a] px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-[#112e54]"
+                onClick={() => setOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-[#07162a] hover:text-white"
               >
-                <CheckCheck className="h-3 w-3" />
-                Read all
+                <X className="h-3.5 w-3.5" />
               </button>
-            )}
+            </div>
           </div>
 
-          <div className="max-h-80 overflow-y-auto divide-y divide-sky-500/15">
+          <div className="max-h-[420px] overflow-y-auto divide-y divide-sky-500/15">
             {items.length === 0 ? (
               <p className="px-4 py-8 text-center text-xs text-slate-400">
-                No alerts for your role yet.
+                No notifications for your role yet.
               </p>
             ) : (
               items.map((n) => {
-                const Icon =
-                  n.severity === "critical" || n.severity === "warning"
-                    ? AlertTriangle
-                    : Info;
+                const Icon = getEventIcon(n);
                 const badgeClass =
                   n.severity === "critical"
                     ? "text-rose-400"
@@ -113,13 +193,20 @@ export function NotificationBell() {
                 return (
                   <div
                     key={n.id}
-                    className={`flex items-start gap-2.5 px-4 py-3 ${
+                    className={`flex items-start gap-2.5 px-4 py-3 transition ${
                       n.is_read ? "bg-[#07162a]" : "bg-[#0c223f]"
                     }`}
                   >
                     <Icon className={`mt-0.5 h-4 w-4 shrink-0 ${badgeClass}`} />
                     <div className="min-w-0 flex-1">
-                      <p className="text-xs font-semibold text-white">{n.title}</p>
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-semibold text-white leading-snug">
+                          {n.title}
+                        </p>
+                        <span className="shrink-0 font-mono text-[9.5px] text-slate-400">
+                          {formatRelative(n.created_at)}
+                        </span>
+                      </div>
                       <p className="mt-0.5 text-[11px] leading-relaxed text-slate-300">
                         {n.message}
                       </p>
@@ -127,7 +214,7 @@ export function NotificationBell() {
                     {!n.is_read && (
                       <button
                         type="button"
-                        onClick={() => markOne(n.id)}
+                        onClick={() => void markOne(n.id)}
                         title="Mark as read"
                         className="rounded-lg border border-sky-500/30 bg-[#061224] p-1 text-sky-300 hover:bg-[#102b4f]"
                       >

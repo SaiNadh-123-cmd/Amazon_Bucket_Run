@@ -15,9 +15,12 @@ import {
   Users,
 } from "lucide-react";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
+import { FactoryGuardPredictions } from "@/components/dashboard/FactoryGuardPredictions";
 import { PredictiveReliefForecast } from "@/components/dashboard/PredictiveReliefForecast";
+import { TrucksFleetHealth } from "@/components/dashboard/TrucksFleetHealth";
 import { WeatherAdvisoryCard } from "@/components/dashboard/WeatherAdvisoryCard";
 import { useToast } from "@/components/ToastProvider";
+import { useSupabaseRealtime } from "@/lib/use-supabase-realtime";
 import type {
   ApiModeStatus,
   FleetVehicle,
@@ -69,7 +72,7 @@ export default function VolunteerHubDashboardPage() {
   const { showToast } = useToast();
   const [data, setData] = useState<HubPayload | null>(null);
   const [section, setSection] = useState<
-    "overview" | "inventory" | "dispatch" | "insights" | "problem-report"
+    "overview" | "inventory" | "dispatch" | "trucks" | "insights" | "problem-report"
   >("overview");
   const [copiedCode, setCopiedCode] = useState(false);
 
@@ -113,6 +116,10 @@ export default function VolunteerHubDashboardPage() {
   useEffect(() => {
     loadData();
   }, []);
+
+  useSupabaseRealtime(() => {
+    void loadData();
+  }, "aro-hub-realtime");
 
   const copyHubCode = async () => {
     const code = data?.user.companyCode;
@@ -376,15 +383,22 @@ export default function VolunteerHubDashboardPage() {
       activeSection={section}
       onSelectNav={(id) =>
         setSection(
-          id as "overview" | "inventory" | "dispatch" | "insights" | "problem-report"
+          id as
+            | "overview"
+            | "inventory"
+            | "dispatch"
+            | "trucks"
+            | "insights"
+            | "problem-report"
         )
       }
       onStateMutated={() => void loadData()}
       navItems={[
         { id: "overview", label: "Hub Overview" },
-        { id: "inventory", label: "Donated Bundles" },
-        { id: "dispatch", label: "Dispatch Manifests" },
-        { id: "insights", label: "Predictive Relief Forecast" },
+        { id: "inventory", label: "Bundles" },
+        { id: "dispatch", label: "Dispatch" },
+        { id: "trucks", label: "Trucks" },
+        { id: "insights", label: "Predictions" },
       ]}
     >
       <div className="flex flex-wrap items-center gap-3">
@@ -781,8 +795,13 @@ export default function VolunteerHubDashboardPage() {
         </div>
       )}
 
+      {section === "trucks" && (
+        <TrucksFleetHealth fleet={data.fleet} canManage onRefresh={loadData} />
+      )}
+
       {(section === "overview" || section === "insights") && (
         <div className="space-y-4">
+          <FactoryGuardPredictions variant="hub" />
           <PredictiveReliefForecast />
           <div className="grid gap-4 lg:grid-cols-3 items-start">
             <div className="lg:col-span-2 rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-3">

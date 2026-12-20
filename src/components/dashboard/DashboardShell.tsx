@@ -73,6 +73,7 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const router = useRouter();
   const [bgFailed, setBgFailed] = useState(false);
+  const [videoReady, setVideoReady] = useState(false);
 
   const badge = ROLE_BADGE[user.role];
   const bgAsset = getRoleBackgroundAsset(user);
@@ -112,8 +113,13 @@ export function DashboardShell({
               loop
               muted
               playsInline
+              preload="auto"
+              onPlaying={() => setVideoReady(true)}
               onError={() => setBgFailed(true)}
-              className="h-full w-full object-cover"
+              style={{ transform: "translateZ(0)", willChange: "opacity, transform" }}
+              className={`h-full w-full object-cover transition-opacity duration-500 ${
+                videoReady ? "opacity-100" : "opacity-0"
+              }`}
             >
               <source src={bgAsset.src} type="video/mp4" />
             </video>
