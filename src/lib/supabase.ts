@@ -1,5 +1,9 @@
 import { createClient } from "@supabase/supabase-js";
-import { createServerClient, type CookieOptions } from "@supabase/ssr";
+import {
+  createBrowserClient,
+  createServerClient,
+  type CookieOptions,
+} from "@supabase/ssr";
 import { cookies } from "next/headers";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
@@ -10,8 +14,6 @@ export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
 /**
  * Server-side Supabase client with cookie support (for Server Components / API Routes).
- * In Route Handlers (login, signup, logout), cookieStore.set() persists Supabase session cookies.
- * In read-only Server Components, set/remove safely no-op inside try/catch.
  */
 export async function createSupabaseServerClient() {
   const cookieStore = await cookies();
@@ -47,22 +49,18 @@ export function createSupabaseAdminClient() {
   });
 }
 
-let browserClient: ReturnType<typeof createClient> | null = null;
+let browserClient: ReturnType<typeof createBrowserClient> | null = null;
 
 /**
- * Singleton browser-side Supabase client (for Client Components & Realtime subscriptions).
+ * Singleton browser-side Supabase client using @supabase/ssr so session cookies
+ * match what Next.js middleware and server routes read.
  */
 export function createSupabaseBrowserClient() {
   if (typeof window === "undefined") {
     throw new Error("createSupabaseBrowserClient must only be called on the client.");
   }
   if (!browserClient) {
-    browserClient = createClient(supabaseUrl || "", supabaseAnonKey || "", {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-      },
-    });
+    browserClient = createBrowserClient(supabaseUrl || "", supabaseAnonKey || "");
   }
   return browserClient;
 }

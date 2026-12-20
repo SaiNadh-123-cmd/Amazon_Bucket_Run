@@ -97,6 +97,7 @@ export function AuthCard({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [inlineError, setInlineError] = useState<string | null>(null);
   const [submitAlert, setSubmitAlert] = useState<string | null>(null);
+  const [fallbackRoute, setFallbackRoute] = useState<string | null>(null);
 
   const selectedFleetMeta =
     FLEET_ROLES.find((item) => item.key === fleetRoleKey) ?? FLEET_ROLES[0];
@@ -262,19 +263,38 @@ export function AuthCard({
           ? "Volunteer Operations"
           : "Partner Shelter";
 
+      const defaultRoute =
+        role === "volunteer_donor"
+          ? "/dashboard/hub"
+          : role === "fleet_operator"
+          ? "/dashboard/fleet"
+          : "/dashboard/shelter";
+      const targetRoute =
+        typeof data.redirectTo === "string" && data.redirectTo.startsWith("/dashboard/")
+          ? data.redirectTo
+          : defaultRoute;
+
       const successMsg = data.createdCompany
         ? `Registered ${data.createdCompany.name} (Code: ${data.createdCompany.companyCode}). Redirecting...`
         : `${mode === "signin" ? "Signed in" : "Account created"} as ${roleLabel}. Redirecting...`;
 
       setSubmitAlert(successMsg);
+      setFallbackRoute(targetRoute);
       showToast({
         variant: "success",
         title: mode === "signin" ? "Welcome to ARO" : "Account ready",
         description: successMsg,
       });
 
-      router.push(data.redirectTo || "/dashboard/shelter");
+      router.replace(targetRoute);
       router.refresh();
+
+      // Safety fallback: force hard navigation if soft App Router navigation stalls
+      window.setTimeout(() => {
+        if (window.location.pathname === "/") {
+          window.location.assign(targetRoute);
+        }
+      }, 1200);
     } catch {
       const msg = "Network error while contacting the server. Please try again.";
       setInlineError(msg);
@@ -868,9 +888,19 @@ export function AuthCard({
             exit={{ opacity: 0, height: 0 }}
             className="overflow-hidden"
           >
-            <div className="flex items-start gap-2.5 rounded-xl border border-emerald-400/50 bg-[#06232a] px-3 py-2.5 text-xs text-emerald-100 mt-3">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
-              <span className="leading-relaxed">{submitAlert}</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-emerald-400/50 bg-[#06232a] px-3 py-2.5 text-xs text-emerald-100 mt-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+                <span className="leading-relaxed">{submitAlert}</span>
+              </div>
+              {fallbackRoute && (
+                <a
+                  href={fallbackRoute}
+                  className="shrink-0 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-emerald-500"
+                >
+                  Open Dashboard →
+                </a>
+              )}
             </div>
           </motion.div>
         )}

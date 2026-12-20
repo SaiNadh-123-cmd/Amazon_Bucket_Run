@@ -1,9 +1,27 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
-function getRoleDashboard(role: string | undefined): string {
-  if (role === "volunteer_donor") return "/dashboard/hub";
-  if (role === "fleet_operator") return "/dashboard/fleet";
+function normalizeRole(raw: unknown): "volunteer_donor" | "fleet_operator" | "shelter_recipient" {
+  const val = String(raw || "").trim().toLowerCase();
+  if (val === "volunteer_donor" || val === "volunteer" || val === "supplier") {
+    return "volunteer_donor";
+  }
+  if (
+    val === "fleet_operator" ||
+    val === "driver" ||
+    val === "maintainer" ||
+    val === "distributor" ||
+    val === "worker"
+  ) {
+    return "fleet_operator";
+  }
+  return "shelter_recipient";
+}
+
+function getRoleDashboard(role: string): string {
+  const normalized = normalizeRole(role);
+  if (normalized === "volunteer_donor") return "/dashboard/hub";
+  if (normalized === "fleet_operator") return "/dashboard/fleet";
   return "/dashboard/shelter";
 }
 
@@ -52,21 +70,28 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
+  let resolvedRole: string | undefined;
   const { data: profile } = await supabase
     .from("profiles")
     .select("role")
     .eq("id", user.id)
-    .single();
+    .maybeSingle();
 
-  const role = (profile?.role || user.user_metadata?.role) as string | undefined;
-  if (!role || !["shelter_recipient", "volunteer_donor", "fleet_operator"].includes(role)) {
-    const loginUrl = request.nextUrl.clone();
-    loginUrl.pathname = "/";
-    return NextResponse.redirect(loginUrl);
+  if (profile?.role) {
+    resolvedRole = profile.role;
+  } else if (user.email) {
+    const { data: byEmail } = await supabase
+      .from("profiles")
+      .select("role")
+      .ilike("email", user.email)
+      .maybeSingle();
+    resolvedRole = byEmail?.role;
   }
 
-  const expected = getRoleDashboard(role);
+  const finalRole = normalizeRole(resolvedRole || user.user_metadata?.role);
+  const expected = getRoleDashboard(finalRole);
 
+  // Redirect legacy alias paths or mismatched dashboard routes to the canonical role dashboard
   if (
     pathname.startsWith("/dashboard/") &&
     pathname !== expected &&
@@ -74,7 +99,11 @@ export async function middleware(request: NextRequest) {
   ) {
     const targetUrl = request.nextUrl.clone();
     targetUrl.pathname = expected;
-    return NextResponse.redirect(targetUrl);
+    const redirectRes = NextResponse.redirect(targetUrl);
+    for (const cookie of response.cookies.getAll()) {
+      redirectRes.cookies.set(cookie);
+    }
+    return redirectRes;
   }
 
   return response;
