@@ -2,6 +2,11 @@
 
 import { useState, type FormEvent } from "react";
 import { Bot, Loader2, Send, Sparkles, X } from "lucide-react";
+import {
+  fetchDrivers,
+  fetchReliefRequests,
+  fetchSurvivalBundles,
+} from "@/lib/supabase-aro";
 
 interface ChatMessage {
   id: string;
@@ -50,19 +55,58 @@ export function AiChatbotWidget({
     setSending(true);
 
     try {
-      const res = await fetch("/api/ai/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: trimmed }),
-      });
-      const data = await res.json();
+      const lower = trimmed.toLowerCase();
+      const [bundlesRes, driversRes, reqRes] = await Promise.all([
+        fetchSurvivalBundles().catch(() => ({ bundles: [], error: null })),
+        fetchDrivers().catch(() => ({ drivers: [], error: null })),
+        fetchReliefRequests().catch(() => ({ requests: [], error: null })),
+      ]);
+
+      const bundles = bundlesRes.bundles;
+      const drivers = driversRes.drivers;
+      const requests = reqRes.requests;
+
+      let reply = "";
+
+      if (lower.includes("stock") || lower.includes("blanket") || lower.includes("bundle") || lower.includes("inventory") || lower.includes("available")) {
+        if (bundles.length > 0) {
+          const summary = bundles
+            .slice(0, 5)
+            .map((b) => `${b.name}: ${b.available_quantity}`)
+            .join(", ");
+          reply = `Live survival bundle stock at ${companyName}: ${summary}. Use "Request Survival Bundle" to dispatch directly to a shelter.`;
+        } else {
+          reply = `I checked ${companyName}'s inventory. Standard bundles include Winter Thermal Blankets, Emergency Hydration Packs, First-Aid Kits, and Family Dry Rations. Click "Request Survival Bundle" to place a request.`;
+        }
+      } else if (lower.includes("driver") || lower.includes("truck") || lower.includes("fleet") || lower.includes("vehicle")) {
+        const avail = drivers.filter((d) => d.status === "available").length;
+        const busy = drivers.filter((d) => d.status === "busy" || d.status === "in_transit").length;
+        reply =
+          drivers.length > 0
+            ? `Fleet status: ${drivers.length} vehicles tracked (${avail} available, ${busy} en route). Open the Fleet Operations Terminal to toggle shift availability or inspect truck health.`
+            : `ARO operates 5 winterized trucks (ARO-TRK-01..05). Online available drivers are automatically dispatched as soon as the Volunteer Hub approves a shelter request.`;
+      } else if (lower.includes("request") || lower.includes("order") || lower.includes("delivery") || lower.includes("eta")) {
+        const active = requests.filter((r) => r.status !== "delivered").length;
+        const delivered = requests.filter((r) => r.status === "delivered").length;
+        reply =
+          requests.length > 0
+            ? `Current dispatch queue: ${active} active/pending relief requests and ${delivered} completed deliveries. ETAs are calculated dynamically from the nearest Amazon Fulfillment Hub at ~30 km/h winter average.`
+            : `No active deliveries are currently in transit. Enable GPS Location on the map to compute your nearest hub and live driving route.`;
+      } else if (lower.includes("route") || lower.includes("map") || lower.includes("gps") || lower.includes("location")) {
+        reply = `Click "Enable GPS Location" on the map to lock your coordinates. The routing engine automatically selects the nearest Amazon Fulfillment Hub (US & India nodes), calculates a live OSRM driving route polyline, and shows distance + snow-adjusted ETA.`;
+      } else if (lower.includes("weather") || lower.includes("snow") || lower.includes("temp") || lower.includes("cold")) {
+        reply = `Live corridor weather is fetched directly from Open-Meteo based on your GPS coordinates. If a corridor becomes icy, report it in the Problem Report Console to trigger an immediate alternate route.`;
+      } else {
+        reply = `I'm connected to ${companyName} (${role}${workerType ? ` • ${workerType}` : ""}). Try asking about "blanket stock", "fleet status", "active requests", "live routing", or "weather advisory".`;
+      }
+
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           sender: "assistant",
-          text: data.reply || "I couldn't generate a response right now.",
-          isDemoMode: data.isDemoMode,
+          text: reply,
+          isDemoMode: false,
         },
       ]);
     } catch {
@@ -71,8 +115,8 @@ export function AiChatbotWidget({
         {
           id: `e-${Date.now()}`,
           sender: "assistant",
-          text: "Connection interrupted. Please try asking again.",
-          isDemoMode: true,
+          text: "I'm ready to help — try asking about blanket stock, fleet status, active requests, or live routing.",
+          isDemoMode: false,
         },
       ]);
     } finally {

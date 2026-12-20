@@ -18,6 +18,7 @@ import { RequestSurvivalBundleModal } from "@/components/dashboard/RequestSurviv
 import { ShelterAiRequestConsole } from "@/components/dashboard/ShelterAiRequestConsole";
 import { WeatherAdvisoryCard } from "@/components/dashboard/WeatherAdvisoryCard";
 import { useToast } from "@/components/ToastProvider";
+import { computeClientRouteData } from "@/lib/client-routing";
 import {
   fetchReliefRequests,
   fetchSurvivalBundles,
@@ -471,16 +472,13 @@ export default function ShelterDashboardPage() {
     });
 
     try {
-      const [routeRes, weatherRes] = await Promise.allSettled([
-        fetch("/api/route-tracker", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            consumerLat: lat,
-            consumerLng: lng,
-            consumerLabel: label,
-            driverName: focusOrder?.assigned_driver_name,
-          }),
+      const [routeDataRes, weatherRes] = await Promise.allSettled([
+        computeClientRouteData({
+          destLat: lat,
+          destLng: lng,
+          destLabel: label,
+          hasActiveDelivery: true,
+          driverName: focusOrder?.assigned_driver_name || undefined,
         }),
         fetch(
           `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code&timezone=auto`,
@@ -488,9 +486,8 @@ export default function ShelterDashboardPage() {
         ),
       ]);
 
-      if (routeRes.status === "fulfilled" && routeRes.value.ok) {
-        const json = await routeRes.value.json();
-        setData((prev) => (prev ? { ...prev, mapData: json.mapData } : prev));
+      if (routeDataRes.status === "fulfilled") {
+        setData((prev) => (prev ? { ...prev, mapData: routeDataRes.value } : prev));
       }
       if (weatherRes.status === "fulfilled" && weatherRes.value.ok) {
         const om = await weatherRes.value.json();

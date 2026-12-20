@@ -3,6 +3,10 @@
 import { useState, type FormEvent } from "react";
 import { Bot, Crosshair, Loader2, Send } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
+import {
+  createReliefRequestDirect,
+  fetchSurvivalBundles,
+} from "@/lib/supabase-aro";
 
 interface Message {
   id: string;
@@ -48,35 +52,99 @@ export function ShelterAiRequestConsole({
     setSending(true);
 
     try {
-      const res = await fetch("/api/ai/shelter-request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          message: text,
-          lat: gpsLat,
-          lng: gpsLng,
-          locationLabel,
-        }),
+      const lower = text.toLowerCase();
+      const qtyMatch = lower.match(/\b(\d{1,4})\b/);
+      const qty = qtyMatch ? Math.max(1, Math.min(500, Number(qtyMatch[1]))) : 0;
+
+      if (!qty) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            sender: "assistant",
+            text: "Got it! How many bundles do you need? Include a number (e.g., \"We need 6 blanket bundles\" or \"Send 10 water packs\").",
+          },
+        ]);
+        return;
+      }
+
+      if (typeof gpsLat !== "number" || typeof gpsLng !== "number") {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            sender: "assistant",
+            text: `I noted ${qty} units, but please click "Enable GPS Location" above first so I can attach your shelter's exact coordinates and calculate the nearest Amazon Relief Hub route.`,
+          },
+        ]);
+        return;
+      }
+
+      const { bundles } = await fetchSurvivalBundles();
+      const fallbackBundle = {
+        id: "bundle-blanket-default",
+        name: "Winter Thermal Blanket Bundle",
+        category: "Warmth & Bedding",
+        description: "Emergency thermal blankets for winter shelter relief.",
+        available_quantity: 80,
+      };
+      const matched =
+        bundles.find((b) => {
+          const name = b.name.toLowerCase();
+          if (lower.includes("water") || lower.includes("hydrat")) return name.includes("water") || name.includes("hydrat");
+          if (lower.includes("med") || lower.includes("first") || lower.includes("aid")) return name.includes("med") || name.includes("first");
+          if (lower.includes("food") || lower.includes("ration") || lower.includes("meal")) return name.includes("food") || name.includes("ration");
+          if (lower.includes("solar") || lower.includes("light") || lower.includes("shelter") || lower.includes("tent")) return name.includes("solar") || name.includes("shelter");
+          return name.includes("blanket") || name.includes("thermal");
+        }) ||
+        bundles[0] ||
+        fallbackBundle;
+
+      const addr = locationLabel || `Shelter GPS (${gpsLat.toFixed(4)}, ${gpsLng.toFixed(4)})`;
+      const { error } = await createReliefRequestDirect({
+        bundle: matched,
+        requestedQuantity: qty,
+        dropoffAddress: addr,
+        dropoffLat: gpsLat,
+        dropoffLng: gpsLng,
+        requesterName: "Partner Shelter",
       });
-      const data = await res.json();
+
+      if (error) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `a-${Date.now()}`,
+            sender: "assistant",
+            text: `I prepared ${qty} × ${matched.name} for ${addr}, but Supabase returned: ${error}. Please check table permissions or submit via the Request Survival Bundle button.`,
+          },
+        ]);
+        return;
+      }
 
       setMessages((prev) => [
         ...prev,
         {
           id: `a-${Date.now()}`,
           sender: "assistant",
-          text: data.reply || data.error || "Unable to process request.",
+          text: `Request sent! Submitted ${qty} × ${matched.name} for ${addr} (status: Acceptance Pending). The Volunteer Hub has been notified.`,
         },
       ]);
-
-      if (data.submitted) {
-        showToast({
-          variant: "success",
-          title: "Relief Request Sent",
-          description: "Waiting for Volunteer Hub approval.",
-        });
-        await onOrderCreated();
-      }
+      showToast({
+        variant: "success",
+        title: "Relief Request Sent",
+        description: `${qty} × ${matched.name} waiting for Volunteer Hub approval.`,
+      });
+      await onOrderCreated();
+    } catch (err) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: `a-${Date.now()}`,
+          sender: "assistant",
+          text: err instanceof Error ? err.message : "Unable to process request right now.",
+        },
+      ]);
     } finally {
       setSending(false);
     }

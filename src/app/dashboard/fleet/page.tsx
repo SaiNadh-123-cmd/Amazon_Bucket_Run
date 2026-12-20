@@ -13,6 +13,7 @@ import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { InteractiveRouteMap } from "@/components/dashboard/InteractiveRouteMap";
 import { TrucksFleetHealth } from "@/components/dashboard/TrucksFleetHealth";
 import { WeatherAdvisoryCard } from "@/components/dashboard/WeatherAdvisoryCard";
+import { computeClientRouteData } from "@/lib/client-routing";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import {
   fetchDrivers,
@@ -380,6 +381,17 @@ export default function FleetOperationsDashboardPage() {
         },
       ];
 
+      const activeReq = mappedRequests.find((r) => r.status !== "delivered") ?? mappedRequests[0];
+      const dynamicMapData = activeReq
+        ? await computeClientRouteData({
+            destLat: activeReq.lat ?? 47.4957,
+            destLng: activeReq.lng ?? -121.7868,
+            destLabel: activeReq.delivery_address || "Partner Shelter",
+            hasActiveDelivery: activeReq.status !== "delivered",
+            driverName: sessionUser.fullName,
+          })
+        : null;
+
       setData({
         user: sessionUser,
         workerType,
@@ -401,7 +413,7 @@ export default function FleetOperationsDashboardPage() {
           isDemoMode: false,
           updatedAt: new Date().toISOString(),
         },
-        mapData: null,
+        mapData: dynamicMapData,
         apiStatus: {
           database: bundlesRes.error ? "demo" : "postgres",
           weather: "live",
