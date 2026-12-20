@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import {
   AlertOctagon,
@@ -73,7 +73,14 @@ export function DashboardShell({
 }: DashboardShellProps) {
   const router = useRouter();
   const [bgFailed, setBgFailed] = useState(false);
-  const [videoReady, setVideoReady] = useState(false);
+  const bgVideoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const v = bgVideoRef.current;
+    if (!v) return;
+    v.muted = true;
+    void v.play().catch(() => {});
+  }, []);
 
   const badge = ROLE_BADGE[user.role];
   const bgAsset = getRoleBackgroundAsset(user);
@@ -109,17 +116,17 @@ export function DashboardShell({
         >
           {bgAsset.type === "video" ? (
             <video
+              ref={bgVideoRef}
               autoPlay
               loop
               muted
               playsInline
               preload="auto"
-              onPlaying={() => setVideoReady(true)}
+              onLoadedMetadata={() => void bgVideoRef.current?.play().catch(() => {})}
+              onLoadedData={() => void bgVideoRef.current?.play().catch(() => {})}
               onError={() => setBgFailed(true)}
-              style={{ transform: "translateZ(0)", willChange: "opacity, transform" }}
-              className={`h-full w-full object-cover transition-opacity duration-500 ${
-                videoReady ? "opacity-100" : "opacity-0"
-              }`}
+              style={{ transform: "translateZ(0)", willChange: "transform" }}
+              className="h-full w-full object-cover opacity-100"
             >
               <source src={bgAsset.src} type="video/mp4" />
             </video>

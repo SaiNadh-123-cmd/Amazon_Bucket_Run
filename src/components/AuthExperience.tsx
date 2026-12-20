@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Building2, Check, Copy } from "lucide-react";
 import { AuthCard, type AuthMode } from "@/components/AuthCard";
 import { DemoAccountsDrawer } from "@/components/DemoAccountsDrawer";
@@ -19,7 +19,14 @@ export function AuthExperience() {
   const [password, setPassword] = useState("");
   const [lastFilledAccount, setLastFilledAccount] = useState<DemoAccount | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
-  const [videoReady, setVideoReady] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v) return;
+    v.muted = true;
+    void v.play().catch(() => {});
+  }, []);
 
   const handleCopyDemoCode = async () => {
     try {
@@ -55,23 +62,23 @@ export function AuthExperience() {
 
   return (
     <div className="relative min-h-screen w-full overflow-x-hidden">
-      {/* Solid dark-navy instant base layer (frame 0) + GPU-accelerated smooth video fade-in */}
+      {/* Solid dark-navy base behind video — video renders immediately visible (no opacity-0 stall) */}
       <div
         aria-hidden="true"
         className="fixed inset-0 z-0 bg-gradient-to-br from-[#040914] via-[#07162a] to-[#051020] pointer-events-none"
       />
       <video
+        ref={videoRef}
         aria-hidden="true"
         autoPlay
         loop
         muted
         playsInline
         preload="auto"
-        onPlaying={() => setVideoReady(true)}
-        style={{ transform: "translateZ(0)", willChange: "opacity, transform" }}
-        className={`fixed inset-0 w-full h-full object-cover z-0 pointer-events-none transition-opacity duration-500 ${
-          videoReady ? "opacity-100" : "opacity-0"
-        }`}
+        onLoadedMetadata={() => void videoRef.current?.play().catch(() => {})}
+        onLoadedData={() => void videoRef.current?.play().catch(() => {})}
+        style={{ transform: "translateZ(0)", willChange: "transform" }}
+        className="fixed inset-0 w-full h-full object-cover z-0 pointer-events-none opacity-100"
       >
         <source src="/gemini_generated_video_57a0bc0c.mp4" type="video/mp4" />
       </video>

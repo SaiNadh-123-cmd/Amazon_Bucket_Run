@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Loader2, Plus, Thermometer, Wrench, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Loader2, Plus, Thermometer, UploadCloud, Wrench, X } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import type { FleetVehicle, VehicleStatus } from "@/types/domain";
 
@@ -104,6 +104,16 @@ function conditionLabel(status: VehicleStatus, temp: number): {
   return { label: "Optimal", style: "border-emerald-500/45 bg-[#06232a] text-emerald-300" };
 }
 
+function SmallPineTree({ x, scale = 1 }: { x: number; scale?: number }) {
+  return (
+    <g transform={`translate(${x}, 0) scale(${scale})`}>
+      <rect x="7" y="20" width="3" height="6" fill="#5c4033" />
+      <polygon points="8.5,4 1,14 16,14" fill="#10b981" opacity="0.8" />
+      <polygon points="8.5,9 0,20 17,20" fill="#059669" opacity="0.92" />
+    </g>
+  );
+}
+
 function AnimatedTruckGraphic({ status }: { status: VehicleStatus }) {
   const moving = status === "En Route" || status === "Returning" || status === "Active";
   const maint = status === "Maintenance Required" || status === "In Maintenance";
@@ -111,62 +121,95 @@ function AnimatedTruckGraphic({ status }: { status: VehicleStatus }) {
   const reverse = status === "Returning";
 
   return (
-    <div className="relative h-14 w-full overflow-hidden rounded-xl border border-sky-400/20 bg-[#050f20] px-2 flex items-center justify-center">
-      {moving && (
-        <div
-          aria-hidden="true"
-          className="absolute inset-x-0 bottom-2 flex justify-around opacity-40"
-        >
-          <span className="h-0.5 w-6 rounded-full bg-sky-400 animate-pulse" />
-          <span className="h-0.5 w-8 rounded-full bg-sky-300 animate-pulse" />
-          <span className="h-0.5 w-6 rounded-full bg-sky-400 animate-pulse" />
+    <div className="relative h-16 w-full overflow-hidden rounded-xl border border-sky-400/25 bg-gradient-to-b from-[#041021] via-[#061830] to-[#081f2c] flex items-center justify-center">
+      {/* Scrolling small pine trees background (2D parallax when moving) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 h-7 overflow-hidden opacity-85">
+        <div className={moving ? (reverse ? "aro-trees-track-reverse" : "aro-trees-track") : "flex w-[200%]"}>
+          {[0, 1].map((copy) => (
+            <svg
+              key={copy}
+              viewBox="0 0 260 28"
+              preserveAspectRatio="none"
+              className="h-7 w-1/2 shrink-0"
+            >
+              <SmallPineTree x={14} scale={0.95} />
+              <SmallPineTree x={58} scale={0.78} />
+              <SmallPineTree x={108} scale={1.0} />
+              <SmallPineTree x={156} scale={0.72} />
+              <SmallPineTree x={204} scale={0.92} />
+              <SmallPineTree x={238} scale={0.8} />
+            </svg>
+          ))}
         </div>
-      )}
+      </div>
+
+      {/* Road strip & moving dashes */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-3 bg-[#0f172a] border-t border-slate-700/80 overflow-hidden">
+        <div className={moving ? (reverse ? "aro-road-dashes-reverse" : "aro-road-dashes") : "flex w-[200%]"}>
+          {[0, 1].map((c) => (
+            <div key={c} className="flex w-1/2 shrink-0 justify-around items-center h-3">
+              {Array.from({ length: 7 }).map((_, i) => (
+                <span key={i} className="h-0.5 w-4 rounded-full bg-amber-300/70" />
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+
       {maint && (
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-rose-500/10 animate-pulse pointer-events-none"
+          className="absolute inset-0 bg-rose-500/12 animate-pulse pointer-events-none"
         />
       )}
-      <svg
-        viewBox="0 0 120 44"
-        className={`h-11 w-28 ${reverse ? "scale-x-[-1]" : ""}`}
-        aria-label={`Truck status ${status}`}
-      >
-        {/* Thermal waves above hood if overheating/maintenance */}
-        {maint && (
-          <g stroke="#f43f5e" strokeWidth="1.6" fill="none" className="animate-pulse">
-            <path d="M84 8 Q82 5 84 2" />
-            <path d="M92 8 Q90 5 92 2" />
-            <path d="M100 8 Q98 5 100 2" />
+
+      {/* Truck foreground crossing the trees */}
+      <div className={`relative z-10 mt-1 ${moving ? "aro-truck-moving" : ""}`}>
+        <svg
+          viewBox="0 0 120 44"
+          className={`h-11 w-28 drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)] ${
+            reverse ? "scale-x-[-1]" : ""
+          }`}
+          aria-label={`Truck status ${status}`}
+        >
+          {maint && (
+            <g stroke="#f43f5e" strokeWidth="1.6" fill="none" className="animate-pulse">
+              <path d="M84 8 Q82 5 84 2" />
+              <path d="M92 8 Q90 5 92 2" />
+              <path d="M100 8 Q98 5 100 2" />
+            </g>
+          )}
+          {/* Cargo trailer */}
+          <rect x="8" y="10" width="64" height="22" rx="3" fill="#0b2342" stroke={accent} strokeWidth="1.8" />
+          <text x="40" y="24" textAnchor="middle" fill="#e0f2fe" fontSize="7" fontFamily="monospace" fontWeight="bold">
+            ARO
+          </text>
+          {/* Cab */}
+          <path d="M74 16 H96 L106 24 V32 H74 Z" fill="#0f2f57" stroke={accent} strokeWidth="1.8" />
+          <polygon points="82,19 95,19 101,24 82,24" fill="#38bdf8" opacity="0.65" />
+          {/* Headlight beam */}
+          {moving && <polygon points="106,25 120,21 120,31" fill="#fef08a" opacity="0.38" />}
+          {/* Spinning wheels */}
+          <g className={moving ? "aro-wheel-spinning" : ""}>
+            <circle cx="26" cy="34" r="6" fill="#050b18" stroke={accent} strokeWidth="2" />
+            <line x1="26" y1="29" x2="26" y2="39" stroke="#94a3b8" strokeWidth="1.2" />
+            <line x1="21" y1="34" x2="31" y2="34" stroke="#94a3b8" strokeWidth="1.2" />
           </g>
-        )}
-        {/* Cargo trailer */}
-        <rect x="8" y="10" width="64" height="22" rx="3" fill="#0b2342" stroke={accent} strokeWidth="1.8" />
-        <text x="40" y="24" textAnchor="middle" fill="#e0f2fe" fontSize="7" fontFamily="monospace" fontWeight="bold">
-          ARO
-        </text>
-        {/* Cab */}
-        <path d="M74 16 H96 L106 24 V32 H74 Z" fill="#0f2f57" stroke={accent} strokeWidth="1.8" />
-        <polygon points="82,19 95,19 101,24 82,24" fill="#38bdf8" opacity="0.55" />
-        {/* Headlight glow */}
-        {moving && <ellipse cx="111" cy="28" rx="6" ry="3" fill="#fef08a" opacity="0.45" />}
-        {/* Wheels */}
-        <g className={moving ? "origin-[26px_34px] animate-spin" : ""} style={moving ? { animationDuration: "1.6s" } : undefined}>
-          <circle cx="26" cy="34" r="6" fill="#050b18" stroke={accent} strokeWidth="2" />
-          <circle cx="26" cy="34" r="1.8" fill="#cbd5e1" />
-        </g>
-        <g className={moving ? "origin-[58px_34px] animate-spin" : ""} style={moving ? { animationDuration: "1.6s" } : undefined}>
-          <circle cx="58" cy="34" r="6" fill="#050b18" stroke={accent} strokeWidth="2" />
-          <circle cx="58" cy="34" r="1.8" fill="#cbd5e1" />
-        </g>
-        <g className={moving ? "origin-[92px_34px] animate-spin" : ""} style={moving ? { animationDuration: "1.6s" } : undefined}>
-          <circle cx="92" cy="34" r="6" fill="#050b18" stroke={accent} strokeWidth="2" />
-          <circle cx="92" cy="34" r="1.8" fill="#cbd5e1" />
-        </g>
-      </svg>
-      <span className="absolute right-2 top-1 font-mono text-[9px] font-bold uppercase tracking-wider text-slate-300">
-        {reverse ? "← Hub" : moving ? "Outbound →" : maint ? "Hazard" : "Ready"}
+          <g className={moving ? "aro-wheel-spinning" : ""}>
+            <circle cx="58" cy="34" r="6" fill="#050b18" stroke={accent} strokeWidth="2" />
+            <line x1="58" y1="29" x2="58" y2="39" stroke="#94a3b8" strokeWidth="1.2" />
+            <line x1="53" y1="34" x2="63" y2="34" stroke="#94a3b8" strokeWidth="1.2" />
+          </g>
+          <g className={moving ? "aro-wheel-spinning" : ""}>
+            <circle cx="92" cy="34" r="6" fill="#050b18" stroke={accent} strokeWidth="2" />
+            <line x1="92" y1="29" x2="92" y2="39" stroke="#94a3b8" strokeWidth="1.2" />
+            <line x1="87" y1="34" x2="97" y2="34" stroke="#94a3b8" strokeWidth="1.2" />
+          </g>
+        </svg>
+      </div>
+
+      <span className="absolute right-2 top-1 z-20 font-mono text-[9px] font-bold uppercase tracking-wider text-sky-200">
+        {reverse ? "← Returning" : moving ? "In Transit →" : maint ? "Hazard" : "Ready"}
       </span>
     </div>
   );
@@ -364,14 +407,62 @@ export function TrucksFleetHealth({
           </p>
         </div>
         {canManage && (
-          <button
-            type="button"
-            onClick={() => setAddModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#007CC3] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#008be0]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            Add Vehicle / Truck
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-sky-400/45 bg-[#0b1f3a] px-3 py-2 text-xs font-semibold text-sky-200 transition hover:bg-[#112d54] hover:text-white">
+              <UploadCloud className="h-3.5 w-3.5" />
+              Upload Trucks CSV
+              <input
+                type="file"
+                accept=".csv,text/csv"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const csvText = await file.text();
+                  const lines = csvText
+                    .split(/\r?\n/)
+                    .map((l) => l.trim())
+                    .filter(Boolean);
+                  const rows = lines.slice(1).map((line, i) => {
+                    const cols = line.split(",").map((c) => c.trim());
+                    return {
+                      id: `csv-trk-${Date.now()}-${i}`,
+                      company_id: "comp-aro-988573",
+                      driver_id: null,
+                      vehicle_code: (cols[0] || `ARO-CSV-${i + 1}`).toUpperCase(),
+                      driver_name: cols[1] || "Uploaded Pool",
+                      status: (cols[2] || "Available") as VehicleStatus,
+                      health_pct: 94,
+                      current_lat: 47.4167,
+                      current_lng: -122.2448,
+                      last_service_date: new Date().toISOString().slice(0, 10),
+                    };
+                  });
+                  if (rows.length > 0) {
+                    setLocalAdded((prev) => [...prev, ...rows]);
+                    void fetch("/api/hub/import-csv", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ csvText }),
+                    }).catch(() => {});
+                    showToast({
+                      variant: "success",
+                      title: `Uploaded ${rows.length} truck(s)`,
+                      description: "Trucks added to live fleet telemetry cards.",
+                    });
+                  }
+                }}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => setAddModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#007CC3] px-3 py-2 text-xs font-semibold text-white transition hover:bg-[#008be0]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add Vehicle / Truck
+            </button>
+          </div>
         )}
       </div>
 

@@ -70,6 +70,59 @@ function formatRequestEta(order: ReliefRequestRecord): string {
   return "—";
 }
 
+const FALLBACK_BUNDLES: InventoryItem[] = [
+  {
+    id: "bnd-blankets",
+    company_id: "comp-aro-988573",
+    name: "Winter Thermal Blanket Bundle",
+    category: "Blanket Bundles",
+    quantity: 140,
+    min_threshold: 30,
+    status: "In Stock",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    id: "bnd-water",
+    company_id: "comp-aro-988573",
+    name: "Emergency Hydration Pack (24L)",
+    category: "Water & Hydration",
+    quantity: 95,
+    min_threshold: 25,
+    status: "In Stock",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    id: "bnd-medical",
+    company_id: "comp-aro-988573",
+    name: "Arctic First-Aid & Medical Kit",
+    category: "Medical Kits",
+    quantity: 62,
+    min_threshold: 15,
+    status: "In Stock",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    id: "bnd-food",
+    company_id: "comp-aro-988573",
+    name: "High-Calorie Ration Food Box",
+    category: "Food Boxes",
+    quantity: 84,
+    min_threshold: 20,
+    status: "In Stock",
+    updated_at: new Date().toISOString(),
+  },
+  {
+    id: "bnd-shelter",
+    company_id: "comp-aro-988573",
+    name: "Solar Lantern & Shelter Kit",
+    category: "Shelter & Solar",
+    quantity: 48,
+    min_threshold: 12,
+    status: "In Stock",
+    updated_at: new Date().toISOString(),
+  },
+];
+
 export default function ShelterDashboardPage() {
   const { showToast } = useToast();
   const [data, setData] = useState<ShelterPayload | null>(null);
@@ -387,6 +440,12 @@ export default function ShelterDashboardPage() {
     }
   };
 
+  const availableBundles = data.inventory.length > 0 ? data.inventory : FALLBACK_BUNDLES;
+  const activeBundleName =
+    itemName && availableBundles.some((b) => b.name === itemName)
+      ? itemName
+      : availableBundles[0]?.name || "";
+
   return (
     <DashboardShell
       user={data.user}
@@ -436,7 +495,7 @@ export default function ShelterDashboardPage() {
             Bundles Available
           </p>
           <p className="text-lg font-bold text-sky-300">
-            {data.inventory.filter((i) => i.quantity > 0).length} Ready
+            {availableBundles.filter((i) => i.quantity > 0).length} Ready
           </p>
         </div>
 
@@ -644,10 +703,10 @@ export default function ShelterDashboardPage() {
             Available Survival Bundles — {data.user.companyName}
           </h2>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {data.inventory.map((item) => (
+            {availableBundles.map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl border border-sky-400/30 bg-[#0b1f3a] p-3.5 flex items-center justify-between gap-3"
+                className="rounded-xl border border-sky-400/30 bg-[#0b1f3a] p-3.5 flex items-center justify-between gap-3 transition hover:-translate-y-0.5 hover:border-sky-300/60"
               >
                 <div>
                   <p className="text-xs font-bold text-white">{item.name}</p>
@@ -688,48 +747,92 @@ export default function ShelterDashboardPage() {
 
             <form onSubmit={handleRequestBundle} className="space-y-3">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-200">
-                  Relief Bundle ({data.user.companyName})
+                <label className="mb-1.5 block text-xs font-semibold text-slate-200">
+                  Select Relief Bundle ({data.user.companyName})
                 </label>
-                <select
-                  value={itemName}
-                  onChange={(e) => setItemName(e.target.value)}
-                  className="auth-input w-full rounded-xl px-3 py-2 text-sm bg-[#061224]"
-                >
-                  {data.inventory.map((item) => (
-                    <option
-                      key={item.id}
-                      value={item.name}
-                      disabled={item.quantity === 0}
-                      className="bg-[#07182e] text-white"
-                    >
-                      {item.name} ({item.quantity} available)
-                    </option>
-                  ))}
-                </select>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                  {availableBundles.map((item) => {
+                    const selected = activeBundleName === item.name;
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        disabled={item.quantity === 0}
+                        onClick={() => setItemName(item.name)}
+                        className={`rounded-xl border p-2.5 text-left transition ${
+                          selected
+                            ? "border-sky-300 bg-[#0d2e57] shadow-[0_0_14px_rgba(56,189,248,0.28)]"
+                            : "border-sky-400/25 bg-[#061224] hover:border-sky-400/55"
+                        } disabled:opacity-45`}
+                      >
+                        <div className="flex items-start justify-between gap-1.5">
+                          <span className="text-[11px] font-bold text-white leading-snug">
+                            {item.name}
+                          </span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between text-[10px]">
+                          <span className="text-slate-400 truncate">{item.category}</span>
+                          <span className="font-mono font-semibold text-emerald-300">
+                            {item.quantity} avail
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
 
               <div>
                 <label className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-200">
                   <span>Bundle Quantity</span>
                   {(() => {
-                    const sel = data.inventory.find((i) => i.name === itemName);
+                    const sel = availableBundles.find((i) => i.name === activeBundleName);
                     return sel ? (
                       <span className="font-mono text-[10px] text-sky-300">
-                        Max available: {sel.quantity}
+                        Available stock: {sel.quantity}
                       </span>
                     ) : null;
                   })()}
                 </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={data.inventory.find((i) => i.name === itemName)?.quantity || undefined}
-                  step={1}
-                  value={quantityInput}
-                  onChange={(e) => setQuantityInput(e.target.value)}
-                  className="auth-input w-full rounded-xl px-3 py-2 text-sm"
-                />
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    aria-label="Decrease quantity"
+                    onClick={() => {
+                      const n = Math.max(1, (parseInt(quantityInput, 10) || 1) - 1);
+                      setQuantityInput(String(n));
+                    }}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-400/40 bg-[#0b1f3a] text-base font-bold text-white hover:bg-[#007CC3]"
+                  >
+                    −
+                  </button>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={quantityInput}
+                    onChange={(e) => {
+                      const cleaned = e.target.value.replace(/[^\d]/g, "");
+                      setQuantityInput(cleaned);
+                    }}
+                    onBlur={() => {
+                      if (!quantityInput || parseInt(quantityInput, 10) < 1) {
+                        setQuantityInput("1");
+                      }
+                    }}
+                    className="auth-input flex-1 rounded-xl px-3 py-2 text-center text-sm font-mono font-bold"
+                  />
+                  <button
+                    type="button"
+                    aria-label="Increase quantity"
+                    onClick={() => {
+                      const n = (parseInt(quantityInput, 10) || 0) + 1;
+                      setQuantityInput(String(n));
+                    }}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-400/40 bg-[#0b1f3a] text-base font-bold text-white hover:bg-[#007CC3]"
+                  >
+                    +
+                  </button>
+                </div>
               </div>
 
               <div className="relative z-40">

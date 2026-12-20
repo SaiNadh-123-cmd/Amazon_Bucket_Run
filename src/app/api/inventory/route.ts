@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionFromCookies } from "@/lib/auth";
-import { listInventory, upsertInventoryItem } from "@/lib/data";
+import { createNotification, listInventory, upsertInventoryItem } from "@/lib/data";
 
 export async function GET() {
   const session = await getSessionFromCookies();
@@ -23,6 +23,13 @@ export async function POST(req: Request) {
       quantity: Math.max(0, Number(body.quantity ?? 0)),
       minThreshold: Math.max(0, Number(body.minThreshold ?? 15)),
     });
+    await createNotification({
+      companyId: session.companyId,
+      targetRole: "shelter_recipient",
+      title: `Relief Goods Updated: ${item.name}`,
+      message: `Volunteer Hub updated ${item.name} (${item.category}) — ${item.quantity} units now available for request.`,
+      severity: "info",
+    }).catch(() => {});
     return NextResponse.json({ item }, { status: 201 });
   } catch (err) {
     console.error("Inventory create error:", err);
