@@ -273,3 +273,29 @@ main section:hover {
     animation: none !important;
   }
 }
+
+/* ============================================================================
+ * Global High-Contrast Input Text Visibility Fix
+ * Ensures every <input>, <textarea>, and <select> renders crisp white text
+ * and a visible sky-blue caret across all dark-theme forms and modals.
+ * ============================================================================ */
+input,
+textarea,
+select {
+  color: #f8fafc !important;
+  -webkit-text-fill-color: #f8fafc !important;
+  caret-color: #38bdf8 !important;
+  opacity: 1 !important;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #94a3b8 !important;
+  -webkit-text-fill-color: #94a3b8 !important;
+  opacity: 1 !important;
+}
+
+select option {
+  background-color: #07182e;
+  color: #f8fafc;
+}

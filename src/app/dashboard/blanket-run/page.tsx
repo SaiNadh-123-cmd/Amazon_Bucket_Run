@@ -397,8 +397,8 @@ export default function BlanketRunDashboardPage() {
               <input value={pArea} onChange={(e) => setPArea(e.target.value)} placeholder="Patna / Jehanabad" className="auth-input mt-1 w-full rounded-xl px-3 py-2 text-xs" />
             </div>
             <div className="grid grid-cols-2 gap-1.5">
-              <input type="number" min={0} value={pBlankets} onChange={(e) => setPBlankets(e.target.value)} title="Blankets" placeholder="B" className="auth-input rounded-xl px-2 py-2 text-xs" />
-              <input type="number" min={0} value={pJackets} onChange={(e) => setPJackets(e.target.value)} title="Jackets" placeholder="J" className="auth-input rounded-xl px-2 py-2 text-xs" />
+              <input type="text" inputMode="numeric" value={pBlankets} onChange={(e) => setPBlankets(e.target.value.replace(/[^0-9]/g, ""))} title="Blankets" placeholder="B" className="auth-input rounded-xl px-3 py-2 text-sm leading-normal font-mono text-white caret-sky-400 placeholder:text-slate-400" />
+              <input type="text" inputMode="numeric" value={pJackets} onChange={(e) => setPJackets(e.target.value.replace(/[^0-9]/g, ""))} title="Jackets" placeholder="J" className="auth-input rounded-xl px-3 py-2 text-sm leading-normal font-mono text-white caret-sky-400 placeholder:text-slate-400" />
             </div>
             <button disabled={busyId === "add-place"} type="submit" className="rounded-xl bg-emerald-600 py-2 text-xs font-bold text-white hover:bg-emerald-500">
               Save Place
@@ -436,9 +436,9 @@ export default function BlanketRunDashboardPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <input type="number" min={0} value={draft.b} onChange={(e) => setStockDraft((p) => ({ ...p, [pt.id]: { ...draft, b: e.target.value } }))} className="auth-input w-20 rounded-lg px-2 py-1 text-xs font-mono" title="Blankets to add" />
-                          <input type="number" min={0} value={draft.j} onChange={(e) => setStockDraft((p) => ({ ...p, [pt.id]: { ...draft, j: e.target.value } }))} className="auth-input w-20 rounded-lg px-2 py-1 text-xs font-mono" title="Jackets to add" />
-                          <button disabled={busyId === `stock-${pt.id}`} onClick={() => void handleAddStock(pt)} type="button" className="rounded-lg bg-[#007CC3] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#008be0]">
+                          <input type="text" inputMode="numeric" value={draft.b} onChange={(e) => setStockDraft((p) => ({ ...p, [pt.id]: { ...draft, b: e.target.value.replace(/[^0-9]/g, "") } }))} className="auth-input w-20 rounded-lg px-3 py-2 text-sm leading-normal font-mono text-white caret-sky-400 placeholder:text-slate-400" title="Blankets to add" placeholder="0" />
+                          <input type="text" inputMode="numeric" value={draft.j} onChange={(e) => setStockDraft((p) => ({ ...p, [pt.id]: { ...draft, j: e.target.value.replace(/[^0-9]/g, "") } }))} className="auth-input w-20 rounded-lg px-3 py-2 text-sm leading-normal font-mono text-white caret-sky-400 placeholder:text-slate-400" title="Jackets to add" placeholder="0" />
+                          <button disabled={busyId === `stock-${pt.id}`} onClick={() => void handleAddStock(pt)} type="button" className="rounded-lg bg-[#007CC3] px-3 py-2 text-[11px] font-semibold text-white hover:bg-[#008be0]">
                             + Add Donation
                           </button>
                         </div>
@@ -477,9 +477,9 @@ export default function BlanketRunDashboardPage() {
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
-                          <input type="number" min={0} value={draft.b} onChange={(e) => setNeedsDraft((p) => ({ ...p, [sh.id]: { ...draft, b: e.target.value } }))} className="auth-input w-20 rounded-lg px-2 py-1 text-xs font-mono" title="New blankets need" />
-                          <input type="number" min={0} value={draft.j} onChange={(e) => setNeedsDraft((p) => ({ ...p, [sh.id]: { ...draft, j: e.target.value } }))} className="auth-input w-20 rounded-lg px-2 py-1 text-xs font-mono" title="New jackets need" />
-                          <button disabled={busyId === `needs-${sh.id}`} onClick={() => void handleUpdateNeeds(sh)} type="button" className="rounded-lg border border-amber-500/50 bg-[#261a06] px-3 py-1 text-[11px] font-semibold text-amber-200 hover:bg-[#3a280a]">
+                          <input type="text" inputMode="numeric" value={draft.b} onChange={(e) => setNeedsDraft((p) => ({ ...p, [sh.id]: { ...draft, b: e.target.value.replace(/[^0-9]/g, "") } }))} className="auth-input w-20 rounded-lg px-3 py-2 text-sm leading-normal font-mono text-white caret-sky-400 placeholder:text-slate-400" title="New blankets need" placeholder="0" />
+                          <input type="text" inputMode="numeric" value={draft.j} onChange={(e) => setNeedsDraft((p) => ({ ...p, [sh.id]: { ...draft, j: e.target.value.replace(/[^0-9]/g, "") } }))} className="auth-input w-20 rounded-lg px-3 py-2 text-sm leading-normal font-mono text-white caret-sky-400 placeholder:text-slate-400" title="New jackets need" placeholder="0" />
+                          <button disabled={busyId === `needs-${sh.id}`} onClick={() => void handleUpdateNeeds(sh)} type="button" className="rounded-lg border border-amber-500/50 bg-[#261a06] px-3 py-2 text-[11px] font-semibold text-amber-200 hover:bg-[#3a280a]">
                             Update Needs Mid-Route
                           </button>
                         </div>
@@ -522,11 +522,11 @@ export default function BlanketRunDashboardPage() {
                 </div>
                 <div>
                   <label className="text-[10px] uppercase text-slate-300 font-semibold">Blankets</label>
-                  <input type="number" min={0} value={bBlankets} onChange={(e) => setBBlankets(e.target.value)} className="auth-input mt-1 w-full rounded-xl px-3 py-2 text-xs font-mono" />
+                  <input type="text" inputMode="numeric" value={bBlankets} onChange={(e) => setBBlankets(e.target.value.replace(/[^0-9]/g, ""))} placeholder="0" className="auth-input mt-1 w-full rounded-xl px-3 py-2 text-sm leading-normal font-mono text-white caret-sky-400 placeholder:text-slate-400" />
                 </div>
                 <div>
                   <label className="text-[10px] uppercase text-slate-300 font-semibold">Jackets</label>
-                  <input type="number" min={0} value={bJackets} onChange={(e) => setBJackets(e.target.value)} className="auth-input mt-1 w-full rounded-xl px-3 py-2 text-xs font-mono" />
+                  <input type="text" inputMode="numeric" value={bJackets} onChange={(e) => setBJackets(e.target.value.replace(/[^0-9]/g, ""))} placeholder="0" className="auth-input mt-1 w-full rounded-xl px-3 py-2 text-sm leading-normal font-mono text-white caret-sky-400 placeholder:text-slate-400" />
                 </div>
                 <button disabled={busyId === "create-bundle"} type="submit" className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#007CC3] py-2 text-xs font-bold text-white hover:bg-[#008be0]">
                   Create Bundle <ArrowRight className="h-3.5 w-3.5" />
