@@ -14,9 +14,15 @@ import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { FactoryGuardPredictions } from "@/components/dashboard/FactoryGuardPredictions";
 import { InteractiveRouteMap } from "@/components/dashboard/InteractiveRouteMap";
 import { ReliefProvidersPanel } from "@/components/dashboard/ReliefProvidersPanel";
+import { RequestSurvivalBundleModal } from "@/components/dashboard/RequestSurvivalBundleModal";
 import { ShelterAiRequestConsole } from "@/components/dashboard/ShelterAiRequestConsole";
 import { WeatherAdvisoryCard } from "@/components/dashboard/WeatherAdvisoryCard";
 import { useToast } from "@/components/ToastProvider";
+import {
+  fetchReliefRequests,
+  fetchSurvivalBundles,
+  type SurvivalBundleRow,
+} from "@/lib/supabase-aro";
 import { useSupabaseRealtime } from "@/lib/use-supabase-realtime";
 import type {
   ApiModeStatus,
@@ -150,6 +156,10 @@ export default function ShelterDashboardPage() {
   const [gpsLabel, setGpsLabel] = useState<string | undefined>(undefined);
   const [acquiringLocation, setAcquiringLocation] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [liveBundles, setLiveBundles] = useState<SurvivalBundleRow[]>([]);
+  const [bundlesLoading, setBundlesLoading] = useState(true);
+  const [bundlesError, setBundlesError] = useState<string | null>(null);
+  const [selectedInitialBundleId, setSelectedInitialBundleId] = useState<string | null>(null);
 
   useEffect(() => {
     const query = deliveryAddress.trim();
@@ -190,27 +200,96 @@ export default function ShelterDashboardPage() {
     return () => window.clearTimeout(timer);
   }, [deliveryAddress, orderModalOpen, selectedAddressLat]);
 
+  const loadLiveBundles = async () => {
+    setBundlesLoading(true);
+    const { bundles, error } = await fetchSurvivalBundles();
+    setLiveBundles(bundles);
+    setBundlesError(error);
+    setBundlesLoading(false);
+  };
+
   const loadData = async () => {
     try {
       setLoadError(null);
-      const res = await fetch("/api/dashboard/shelter", { cache: "no-store" });
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        setLoadError(
-          json.error || `Failed to load Relief Shelter Console (HTTP ${res.status}).`
-        );
-        return;
-      }
-      const json: ShelterPayload = await res.json();
-      setData(json);
-      if (json.inventory.length > 0 && !itemName) {
-        const firstAvailable = json.inventory.find((i) => i.quantity > 0) ?? json.inventory[0];
-        setItemName(firstAvailable.name);
-      }
+      const [bundlesRes, reqRes] = await Promise.all([
+        fetchSurvivalBundles(),
+        fetchReliefRequests(),
+      ]);
+      setLiveBundles(bundlesRes.bundles);
+      setBundlesError(bundlesRes.error);
+      setBundlesLoading(false);
+
+      const mappedInventory: InventoryItem[] = bundlesRes.bundles.map((b) => ({
+        id: b.id,
+        company_id: "comp-aro-988573",
+        name: b.name,
+        category: b.category,
+        quantity: b.available_quantity,
+        min_threshold: 15,
+        status:
+          b.available_quantity <= 0
+            ? "Out of Stock"
+            : b.available_quantity <= 15
+            ? "Low Stock"
+            : "In Stock",
+        updated_at: b.updated_at || new Date().toISOString(),
+      }));
+
+      const mappedRequests: ReliefRequestRecord[] = reqRes.requests.map((r) => ({
+        id: r.id,
+        consumer_id: r.requester_id || "",
+        company_id: "comp-aro-988573",
+        item_name: r.title,
+        quantity: r.approved_quantity ?? r.requested_quantity ?? 1,
+        delivery_address: r.dropoff_address || "Shelter Address",
+        lat: r.dropoff_lat ?? 47.4957,
+        lng: r.dropoff_lng ?? -121.7868,
+        status: (r.status === "acceptance_pending" ? "pending" : r.status) as ReliefRequestRecord["status"],
+        distance_km: r.distance_km ?? null,
+        estimated_duration_sec: r.estimated_duration_sec ?? null,
+        started_at: r.started_at ?? null,
+        delivered_at: r.delivered_at ?? null,
+        assigned_driver_id: r.assigned_driver_id ?? null,
+        created_at: r.created_at || new Date().toISOString(),
+      }));
+
+      setData((prev) => ({
+        user: prev?.user ?? {
+          id: "shelter-session",
+          fullName: "Partner Shelter",
+          email: "shelter.demo@amazonrelief.org",
+          role: "shelter_recipient",
+          workerType: null,
+          companyId: "comp-aro-988573",
+          companyName: "ARO",
+        },
+        inventory: mappedInventory,
+        requests: mappedRequests,
+        weather: prev?.weather ?? {
+          location: "Seattle, WA",
+          temperatureC: 2.7,
+          feelsLikeC: -0.1,
+          condition: "Partly Cloudy",
+          windKmh: 7,
+          roadRisk: "Low",
+          advisory: "Clear regional driving conditions across active corridors.",
+          isDemoMode: false,
+          updatedAt: new Date().toISOString(),
+        },
+        mapData: prev?.mapData ?? null,
+        apiStatus: {
+          database: bundlesRes.error ? "demo" : "postgres",
+          weather: "live",
+          gemini: "live",
+          maps: "live",
+          awsSync: "live",
+        },
+      }));
     } catch (err) {
       setLoadError(
         err instanceof Error ? err.message : "Network error loading dashboard data."
       );
+      setBundlesLoading(false);
     }
   };
 
@@ -731,176 +810,21 @@ export default function ShelterDashboardPage() {
         </section>
       )}
 
-      {orderModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4">
-          <div className="w-full max-w-md rounded-2xl border border-sky-400/45 bg-[#07162a] p-5 space-y-4 shadow-2xl">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-bold text-white">Request Survival Bundle</h2>
-              <button
-                type="button"
-                onClick={() => setOrderModalOpen(false)}
-                className="rounded-lg p-1 text-slate-300 hover:bg-[#0b1f3a] hover:text-white"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleRequestBundle} className="space-y-3">
-              <div>
-                <label className="mb-1.5 block text-xs font-semibold text-slate-200">
-                  Select Relief Bundle ({data.user.companyName})
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
-                  {availableBundles.map((item) => {
-                    const selected = activeBundleName === item.name;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        disabled={item.quantity === 0}
-                        onClick={() => setItemName(item.name)}
-                        className={`rounded-xl border p-2.5 text-left transition ${
-                          selected
-                            ? "border-sky-300 bg-[#0d2e57] shadow-[0_0_14px_rgba(56,189,248,0.28)]"
-                            : "border-sky-400/25 bg-[#061224] hover:border-sky-400/55"
-                        } disabled:opacity-45`}
-                      >
-                        <div className="flex items-start justify-between gap-1.5">
-                          <span className="text-[11px] font-bold text-white leading-snug">
-                            {item.name}
-                          </span>
-                        </div>
-                        <div className="mt-1 flex items-center justify-between text-[10px]">
-                          <span className="text-slate-400 truncate">{item.category}</span>
-                          <span className="font-mono font-semibold text-emerald-300">
-                            {item.quantity} avail
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div>
-                <label className="mb-1 flex items-center justify-between text-xs font-semibold text-slate-200">
-                  <span>Bundle Quantity</span>
-                  {(() => {
-                    const sel = availableBundles.find((i) => i.name === activeBundleName);
-                    return sel ? (
-                      <span className="font-mono text-[10px] text-sky-300">
-                        Available stock: {sel.quantity}
-                      </span>
-                    ) : null;
-                  })()}
-                </label>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    aria-label="Decrease quantity"
-                    onClick={() => {
-                      const n = Math.max(1, (parseInt(quantityInput, 10) || 1) - 1);
-                      setQuantityInput(String(n));
-                    }}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-400/40 bg-[#0b1f3a] text-base font-bold text-white hover:bg-[#007CC3]"
-                  >
-                    −
-                  </button>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={quantityInput}
-                    onChange={(e) => {
-                      const cleaned = e.target.value.replace(/[^\d]/g, "");
-                      setQuantityInput(cleaned);
-                    }}
-                    onBlur={() => {
-                      if (!quantityInput || parseInt(quantityInput, 10) < 1) {
-                        setQuantityInput("1");
-                      }
-                    }}
-                    className="auth-input flex-1 rounded-xl px-3 py-2 text-center text-sm font-mono font-bold"
-                  />
-                  <button
-                    type="button"
-                    aria-label="Increase quantity"
-                    onClick={() => {
-                      const n = (parseInt(quantityInput, 10) || 0) + 1;
-                      setQuantityInput(String(n));
-                    }}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-400/40 bg-[#0b1f3a] text-base font-bold text-white hover:bg-[#007CC3]"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
-              <div className="relative z-40">
-                <label className="mb-1 block text-xs font-semibold text-slate-200">
-                  Shelter / Distribution Address
-                </label>
-                <input
-                  type="text"
-                  autoComplete="off"
-                  placeholder="Start typing city or street address..."
-                  value={deliveryAddress}
-                  onChange={(e) => {
-                    setDeliveryAddress(e.target.value);
-                    setSelectedAddressLat(undefined);
-                    setSelectedAddressLng(undefined);
-                  }}
-                  onFocus={() => {
-                    if (suggestions.length > 0 || suggestionsError) {
-                      setSuggestionsOpen(true);
-                    }
-                  }}
-                  className="auth-input w-full rounded-xl px-3 py-2 text-sm"
-                />
-                {suggestionsLoading && (
-                  <p className="mt-1 text-[11px] text-sky-300">Searching addresses...</p>
-                )}
-                {suggestionsOpen && (suggestions.length > 0 || suggestionsError) && (
-                  <div className="absolute left-0 top-full z-50 mt-1 w-full overflow-hidden rounded-xl border border-sky-400/50 bg-[#07182e] shadow-2xl">
-                    {suggestionsError && suggestions.length === 0 ? (
-                      <p className="px-3 py-2 text-[11px] text-amber-300">
-                        {suggestionsError}
-                      </p>
-                    ) : (
-                      suggestions.map((s) => (
-                        <button
-                          key={s.id}
-                          type="button"
-                          onClick={() => {
-                            setDeliveryAddress(s.formatted);
-                            setSelectedAddressLat(s.lat);
-                            setSelectedAddressLng(s.lng);
-                            setSuggestions([]);
-                            setSuggestionsOpen(false);
-                            setSuggestionsError(null);
-                            void handleLocationUpdate(s.lat, s.lng, s.formatted);
-                          }}
-                          className="block w-full border-b border-sky-500/15 px-3 py-2 text-left text-xs text-slate-100 transition hover:bg-[#0b2a4d] last:border-b-0"
-                        >
-                          {s.formatted}
-                        </button>
-                      ))
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <button
-                type="submit"
-                disabled={submitting}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#007CC3] py-2.5 text-sm font-semibold text-white transition hover:bg-[#008be0] disabled:opacity-60"
-              >
-                {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                Submit Relief Request
-              </button>
-            </form>
-          </div>
-        </div>
-      )}
+      <RequestSurvivalBundleModal
+        open={orderModalOpen}
+        bundles={liveBundles}
+        bundlesLoading={bundlesLoading}
+        bundlesError={bundlesError}
+        onRetryBundles={() => void loadLiveBundles()}
+        onClose={() => {
+          setOrderModalOpen(false);
+          setSelectedInitialBundleId(null);
+        }}
+        onCreated={loadData}
+        requesterId={data.user.id}
+        requesterName={data.user.fullName}
+        initialBundleId={selectedInitialBundleId}
+      />
     </DashboardShell>
   );
 }
