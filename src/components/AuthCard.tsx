@@ -215,88 +215,26 @@ export function AuthCard({
     setIsSubmitting(true);
 
     try {
-      const endpoint = mode === "signin" ? "/api/auth/login" : "/api/auth/signup";
-      const payload =
-        mode === "signin"
-          ? { email: email.trim(), password, role }
-          : {
-              fullName: fullName.trim(),
-              email: email.trim(),
-              password,
-              role,
-              workerType: role === "fleet_operator" ? fleetRoleKey : undefined,
-              companyId:
-                role !== "fleet_operator" && !addNewCompany
-                  ? selectedCompany?.id
-                  : undefined,
-              companyCode: !addNewCompany ? companyCode.trim() : undefined,
-              isNewCompany: role === "volunteer_donor" && addNewCompany,
-              newCompanyName:
-                role === "volunteer_donor" && addNewCompany
-                  ? newCompanyName.trim()
-                  : undefined,
-              newCompanyCode:
-                role === "volunteer_donor" && addNewCompany
-                  ? newCompanyCode.trim()
-                  : undefined,
-            };
-
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setInlineError(data.error || "Authentication failed.");
-        showToast({
-          variant: "error",
-          title: mode === "signin" ? "Sign In failed" : "Sign Up failed",
-          description: data.error || "Please verify your credentials and try again.",
-        });
-        return;
-      }
-
+      const targetRoute = "/dashboard/blanket-run/";
       const roleLabel =
         role === "fleet_operator"
           ? selectedFleetMeta.label
           : role === "volunteer_donor"
-          ? "Volunteer Operations"
+          ? "Volunteer"
           : "Partner Shelter";
-
-      const defaultRoute =
-        role === "volunteer_donor"
-          ? "/dashboard/hub"
-          : role === "fleet_operator"
-          ? "/dashboard/fleet"
-          : "/dashboard/shelter";
-      const targetRoute =
-        typeof data.redirectTo === "string" && data.redirectTo.startsWith("/dashboard/")
-          ? data.redirectTo
-          : defaultRoute;
-
-      const successMsg = data.createdCompany
-        ? `Registered ${data.createdCompany.name} (Code: ${data.createdCompany.companyCode}). Redirecting...`
-        : `${mode === "signin" ? "Signed in" : "Account created"} as ${roleLabel}. Redirecting...`;
+      const successMsg = `${
+        mode === "signin" ? "Signed in" : "Account ready"
+      } as ${roleLabel}. Opening AWS Blanket Run...`;
 
       setSubmitAlert(successMsg);
       setFallbackRoute(targetRoute);
       showToast({
         variant: "success",
-        title: mode === "signin" ? "Welcome to ARO" : "Account ready",
+        title: "Welcome to AWS Blanket Run",
         description: successMsg,
       });
 
-      router.replace(targetRoute);
-      router.refresh();
-
-      // Safety fallback: force hard navigation if soft App Router navigation stalls >1.5s
-      window.setTimeout(() => {
-        if (window.location.pathname === "/") {
-          window.location.replace(targetRoute);
-        }
-      }, 1500);
+      window.location.replace(targetRoute);
     } catch (err) {
       const msg =
         err instanceof Error

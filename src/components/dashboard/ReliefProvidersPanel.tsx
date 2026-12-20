@@ -2,7 +2,17 @@
 
 import { useState, type FormEvent } from "react";
 import { Crosshair, ExternalLink, Loader2, Search, ShieldCheck } from "lucide-react";
-import type { ReliefProviderCard } from "@/app/api/relief-providers/route";
+interface ReliefProviderCard {
+  id: string;
+  name: string;
+  category: string;
+  region: string;
+  summary: string;
+  applyUrl: string;
+  yearlyActions: { year: number; action: string; units: string }[];
+  upcomingPlan: string;
+  source: "reliefweb" | "overpass" | "curated";
+}
 
 export function ReliefProvidersPanel({
   gpsLat,

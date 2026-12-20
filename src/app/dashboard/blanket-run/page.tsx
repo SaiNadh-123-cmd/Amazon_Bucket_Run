@@ -19,6 +19,11 @@ import {
 import { useToast } from "@/components/ToastProvider";
 import type { AwsBundle, AwsPlace } from "@/lib/aws-blanket-run";
 
+const AWS_API = (
+  process.env.NEXT_PUBLIC_AWS_DB ||
+  "https://4ggflvskog.execute-api.ap-south-1.amazonaws.com"
+).replace(/\/+$/, "");
+
 const VOLUNTEERS = [
   { id: "vol-1", name: "Riya Sharma", email: "volunteer1@blanketrun.org", color: "sky" },
   { id: "vol-2", name: "Aman Verma", email: "volunteer2@blanketrun.org", color: "emerald" },
@@ -56,17 +61,25 @@ export default function BlanketRunDashboardPage() {
   const loadState = useCallback(async (silent = false) => {
     if (!silent) setRefreshing(true);
     try {
-      const res = await fetch("/api/aws/state", { cache: "no-store" });
-      const data = await res.json();
-      if (data.collectionPoints) {
-        setCollectionPoints(data.collectionPoints);
-        setFromPlaceId((prev) => prev || data.collectionPoints[0]?.id || "");
+      const [placesRes, bundlesRes] = await Promise.all([
+        fetch(`${AWS_API}/places`, { cache: "no-store" }),
+        fetch(`${AWS_API}/bundles`, { cache: "no-store" }),
+      ]);
+      if (placesRes.ok) {
+        const pData = await placesRes.json();
+        if (pData.collectionPoints) {
+          setCollectionPoints(pData.collectionPoints);
+          setFromPlaceId((prev) => prev || pData.collectionPoints[0]?.id || "");
+        }
+        if (pData.shelters) {
+          setShelters(pData.shelters);
+          setToShelterId((prev) => prev || pData.shelters[0]?.id || "");
+        }
       }
-      if (data.shelters) {
-        setShelters(data.shelters);
-        setToShelterId((prev) => prev || data.shelters[0]?.id || "");
+      if (bundlesRes.ok) {
+        const bData = await bundlesRes.json();
+        if (Array.isArray(bData)) setBundles(bData);
       }
-      if (data.bundles) setBundles(data.bundles);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -84,7 +97,7 @@ export default function BlanketRunDashboardPage() {
     if (!pName.trim()) return;
     setBusyId("add-place");
     try {
-      const res = await fetch("/api/aws/places", {
+      const res = await fetch(`${AWS_API}/places`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -114,7 +127,7 @@ export default function BlanketRunDashboardPage() {
     if (!b && !j) return;
     setBusyId(`stock-${point.id}`);
     try {
-      const res = await fetch(`/api/aws/places/${point.id}/stock`, {
+      const res = await fetch(`${AWS_API}/places/${point.id}/stock`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ blankets: b, jackets: j }),
@@ -137,7 +150,7 @@ export default function BlanketRunDashboardPage() {
     const j = Math.max(0, parseInt(draft.j, 10) || 0);
     setBusyId(`needs-${shelter.id}`);
     try {
-      const res = await fetch(`/api/aws/places/${shelter.id}/needs`, {
+      const res = await fetch(`${AWS_API}/places/${shelter.id}/needs`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ blankets: b, jackets: j }),
@@ -161,7 +174,7 @@ export default function BlanketRunDashboardPage() {
     if (!fromPlaceId || !toShelterId) return;
     setBusyId("create-bundle");
     try {
-      const res = await fetch("/api/aws/bundles", {
+      const res = await fetch(`${AWS_API}/bundles`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -194,7 +207,7 @@ export default function BlanketRunDashboardPage() {
   const handleBundleAction = async (bundleId: string, action: "claim" | "release" | "deliver", volunteer = activeVolunteer) => {
     setBusyId(`${action}-${bundleId}`);
     try {
-      const res = await fetch(`/api/aws/bundles/${bundleId}/${action}`, {
+      const res = await fetch(`${AWS_API}/bundles/${bundleId}/${action}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ volunteer }),
@@ -235,12 +248,12 @@ export default function BlanketRunDashboardPage() {
     setRaceResult(null);
     try {
       const [r1, r2] = await Promise.all([
-        fetch(`/api/aws/bundles/${bundleId}/claim`, {
+        fetch(`${AWS_API}/bundles/${bundleId}/claim`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ volunteer: VOLUNTEERS[0].name }),
         }).then(async (r) => ({ who: VOLUNTEERS[0].name, status: r.status, body: await r.json() })),
-        fetch(`/api/aws/bundles/${bundleId}/claim`, {
+        fetch(`${AWS_API}/bundles/${bundleId}/claim`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ volunteer: VOLUNTEERS[1].name }),
