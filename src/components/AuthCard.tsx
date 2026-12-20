@@ -215,7 +215,12 @@ export function AuthCard({
     setIsSubmitting(true);
 
     try {
-      const targetRoute = "/dashboard/blanket-run/";
+      const targetRoute =
+        role === "volunteer_donor"
+          ? "/dashboard/blanket-run/"
+          : role === "fleet_operator"
+          ? "/dashboard/fleet/"
+          : "/dashboard/shelter/";
       const roleLabel =
         role === "fleet_operator"
           ? selectedFleetMeta.label
@@ -224,7 +229,13 @@ export function AuthCard({
           : "Partner Shelter";
       const successMsg = `${
         mode === "signin" ? "Signed in" : "Account ready"
-      } as ${roleLabel}. Opening AWS Blanket Run...`;
+      } as ${roleLabel}. Opening ${
+        role === "volunteer_donor"
+          ? "AWS Blanket Run"
+          : role === "fleet_operator"
+          ? "Fleet Operations Terminal"
+          : "Relief Shelter Console"
+      }...`;
 
       setSubmitAlert(successMsg);
       setFallbackRoute(targetRoute);

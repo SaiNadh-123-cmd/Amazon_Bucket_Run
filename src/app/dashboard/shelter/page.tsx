@@ -437,7 +437,7 @@ export default function ShelterDashboardPage() {
           }),
         }),
         fetch(
-          `/api/weather?lat=${lat}&lng=${lng}&location=${encodeURIComponent(label)}`,
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,relative_humidity_2m,apparent_temperature,wind_speed_10m,weather_code&timezone=auto`,
           { cache: "no-store" }
         ),
       ]);
@@ -447,10 +447,47 @@ export default function ShelterDashboardPage() {
         setData((prev) => (prev ? { ...prev, mapData: json.mapData } : prev));
       }
       if (weatherRes.status === "fulfilled" && weatherRes.value.ok) {
-        const wJson = await weatherRes.value.json();
-        if (wJson.weather) {
-          setData((prev) => (prev ? { ...prev, weather: wJson.weather } : prev));
-        }
+        const om = await weatherRes.value.json();
+        const cur = om?.current || {};
+        const tempC = Math.round(Number(cur.temperature_2m ?? 0) * 10) / 10;
+        const feelsLikeC = Math.round(Number(cur.apparent_temperature ?? tempC) * 10) / 10;
+        const windKmh = Math.round(Number(cur.wind_speed_10m ?? 0));
+        const humidity = Math.round(Number(cur.relative_humidity_2m ?? 0));
+        const code = Number(cur.weather_code ?? 0);
+        const condition =
+          code >= 71 && code <= 77
+            ? "Snowfall"
+            : code >= 61 && code <= 67
+            ? "Rain"
+            : code >= 1 && code <= 3
+            ? "Partly Cloudy"
+            : "Clear Sky";
+        const roadRisk =
+          tempC <= -5 || windKmh >= 42
+            ? "Severe"
+            : tempC <= 0 || windKmh >= 28
+            ? "High"
+            : code >= 45
+            ? "Moderate"
+            : "Low";
+        setData((prev) =>
+          prev
+            ? {
+                ...prev,
+                weather: {
+                  location: label,
+                  temperatureC: tempC,
+                  feelsLikeC,
+                  condition,
+                  windKmh,
+                  roadRisk,
+                  advisory: `${condition} (${humidity}% humidity, wind ${windKmh} km/h).`,
+                  isDemoMode: false,
+                  updatedAt: new Date().toISOString(),
+                },
+              }
+            : prev
+        );
       }
     } finally {
       setAcquiringLocation(false);

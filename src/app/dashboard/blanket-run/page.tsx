@@ -334,6 +334,12 @@ export default function BlanketRunDashboardPage() {
               Sync
             </button>
             <a
+              href="/dashboard/hub/"
+              className="rounded-xl border border-sky-400/35 bg-[#0b1f3a] px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:text-white"
+            >
+              Hub Ops
+            </a>
+            <a
               href="/"
               className="rounded-xl border border-slate-700 bg-[#081529] px-2.5 py-1.5 text-xs text-slate-300 hover:text-white"
             >
