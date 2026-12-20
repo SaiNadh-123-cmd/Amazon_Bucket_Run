@@ -6,7 +6,7 @@ frontend:
         - npm ci --cache .npm --prefer-offline
     build:
       commands:
-        - env | grep -e DATABASE_URL -e JWT_SECRET -e TEMPERATURE_API_KEY -e GEMINI_API_KEY -e GEOAPIFY_API_KEY -e NEXT_PUBLIC_GEOAPIFY_API_KEY -e MAPS_API_KEY -e AWS_BACKEND_API_URL >> .env.production || true
+        - env | grep -e AWS_DB -e NEXT_PUBLIC_AWS_DB -e NEXT_PUBLIC_SUPABASE_URL -e NEXT_PUBLIC_SUPABASE_ANON_KEY -e SUPABASE_SERVICE_ROLE_KEY -e DATABASE_URL -e JWT_SECRET -e TEMPERATURE_API_KEY -e GEMINI_API_KEY -e GEOAPIFY_API_KEY -e NEXT_PUBLIC_GEOAPIFY_API_KEY -e MAPS_API_KEY -e AWS_BACKEND_API_URL >> .env.production || true
         - npm run build
   artifacts:
     baseDirectory: .next
