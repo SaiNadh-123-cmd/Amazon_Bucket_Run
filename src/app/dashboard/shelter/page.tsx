@@ -92,6 +92,7 @@ export default function ShelterDashboardPage() {
   const [gpsLat, setGpsLat] = useState<number | undefined>(undefined);
   const [gpsLng, setGpsLng] = useState<number | undefined>(undefined);
   const [gpsLabel, setGpsLabel] = useState<string | undefined>(undefined);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     const query = deliveryAddress.trim();
@@ -133,13 +134,26 @@ export default function ShelterDashboardPage() {
   }, [deliveryAddress, orderModalOpen, selectedAddressLat]);
 
   const loadData = async () => {
-    const res = await fetch("/api/dashboard/shelter", { cache: "no-store" });
-    if (!res.ok) return;
-    const json: ShelterPayload = await res.json();
-    setData(json);
-    if (json.inventory.length > 0 && !itemName) {
-      const firstAvailable = json.inventory.find((i) => i.quantity > 0) ?? json.inventory[0];
-      setItemName(firstAvailable.name);
+    try {
+      setLoadError(null);
+      const res = await fetch("/api/dashboard/shelter", { cache: "no-store" });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setLoadError(
+          json.error || `Failed to load Relief Shelter Console (HTTP ${res.status}).`
+        );
+        return;
+      }
+      const json: ShelterPayload = await res.json();
+      setData(json);
+      if (json.inventory.length > 0 && !itemName) {
+        const firstAvailable = json.inventory.find((i) => i.quantity > 0) ?? json.inventory[0];
+        setItemName(firstAvailable.name);
+      }
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Network error loading dashboard data."
+      );
     }
   };
 
@@ -224,6 +238,33 @@ export default function ShelterDashboardPage() {
   };
 
   if (!data) {
+    if (loadError) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#050b18] p-4">
+          <div className="w-full max-w-md rounded-2xl border border-rose-500/45 bg-[#07162a] p-6 text-center space-y-4">
+            <p className="text-sm font-bold text-rose-300">
+              Unable to Load Relief Shelter Console
+            </p>
+            <p className="text-xs text-slate-300 leading-relaxed">{loadError}</p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="rounded-xl bg-[#007CC3] px-4 py-2 text-xs font-semibold text-white hover:bg-[#008be0]"
+              >
+                Retry
+              </button>
+              <a
+                href="/"
+                className="rounded-xl border border-sky-400/40 bg-[#0b1f3a] px-4 py-2 text-xs font-semibold text-sky-200 hover:text-white"
+              >
+                Back to Sign In
+              </a>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#050b18] text-sm text-sky-200">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" />

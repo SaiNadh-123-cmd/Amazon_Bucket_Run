@@ -57,6 +57,7 @@ export default function FleetOperationsDashboardPage() {
   const [repairNotes, setRepairNotes] = useState<Record<string, string>>({});
   const [selectedDriver, setSelectedDriver] = useState<Record<string, string>>({});
   const [togglingShift, setTogglingShift] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const handleToggleShift = async () => {
     if (!data || togglingShift) return;
@@ -83,9 +84,22 @@ export default function FleetOperationsDashboardPage() {
   };
 
   const loadData = async () => {
-    const res = await fetch("/api/dashboard/fleet", { cache: "no-store" });
-    if (!res.ok) return;
-    setData(await res.json());
+    try {
+      setLoadError(null);
+      const res = await fetch("/api/dashboard/fleet", { cache: "no-store" });
+      if (!res.ok) {
+        const json = await res.json().catch(() => ({}));
+        setLoadError(
+          json.error || `Failed to load Fleet Operations Terminal (HTTP ${res.status}).`
+        );
+        return;
+      }
+      setData(await res.json());
+    } catch (err) {
+      setLoadError(
+        err instanceof Error ? err.message : "Network error loading dashboard data."
+      );
+    }
   };
 
   useEffect(() => {
@@ -213,6 +227,33 @@ export default function FleetOperationsDashboardPage() {
   };
 
   if (!data) {
+    if (loadError) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#050b18] p-4">
+          <div className="w-full max-w-md rounded-2xl border border-rose-500/45 bg-[#07162a] p-6 text-center space-y-4">
+            <p className="text-sm font-bold text-rose-300">
+              Unable to Load Fleet Operations Terminal
+            </p>
+            <p className="text-xs text-slate-300 leading-relaxed">{loadError}</p>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void loadData()}
+                className="rounded-xl bg-[#007CC3] px-4 py-2 text-xs font-semibold text-white hover:bg-[#008be0]"
+              >
+                Retry
+              </button>
+              <a
+                href="/"
+                className="rounded-xl border border-sky-400/40 bg-[#0b1f3a] px-4 py-2 text-xs font-semibold text-sky-200 hover:text-white"
+              >
+                Back to Sign In
+              </a>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#050b18] text-sm text-sky-200">
         <Loader2 className="mr-2 h-4 w-4 animate-spin" />
