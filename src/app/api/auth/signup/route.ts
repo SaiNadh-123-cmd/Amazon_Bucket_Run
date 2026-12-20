@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import {
+  DEFAULT_ARO_ORG_CODE,
   signUpWithSupabase,
   getDashboardPathForRole,
 } from "@/lib/auth";
@@ -11,8 +12,14 @@ export async function POST(req: Request) {
     const fullName = String(body.fullName || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
-    const role = String(body.role || "shelter_recipient").toLowerCase() as Role;
-    const workerTypeRaw = String(body.workerType || "driver").toLowerCase();
+    const rawRole = String(body.role || "shelter_recipient").trim().toLowerCase();
+    const role: Role =
+      rawRole === "driver"
+        ? "fleet_operator"
+        : rawRole === "volunteer"
+        ? "volunteer_donor"
+        : (rawRole as Role);
+    const workerTypeRaw = String(body.workerType || "driver").trim().toLowerCase();
     const companyId = String(body.companyId || "").trim();
     const companyCode = String(body.companyCode || "").trim();
     const isNewCompany = Boolean(body.isNewCompany);
@@ -52,11 +59,20 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      // Create the company via Supabase
       const { createCompany } = await import("@/lib/data");
       const company = await createCompany(newCompanyName, codeToUse);
       resolvedCompanyId = company.id;
       resolvedCompanyCode = company.company_code;
+    } else if (companyCode === DEFAULT_ARO_ORG_CODE) {
+      // Always accept the default ARO organization code '988573' even if companies table is unseeded/RLS-restricted
+      resolvedCompanyCode = DEFAULT_ARO_ORG_CODE;
+      try {
+        const { findCompanyByCode } = await import("@/lib/data");
+        const aroCompany = await findCompanyByCode(DEFAULT_ARO_ORG_CODE);
+        resolvedCompanyId = aroCompany?.id || companyId || "comp-aro-988573";
+      } catch {
+        resolvedCompanyId = companyId || "comp-aro-988573";
+      }
     } else if (role === "fleet_operator") {
       if (!companyCode) {
         return NextResponse.json(
@@ -75,7 +91,7 @@ export async function POST(req: Request) {
         );
       }
       resolvedCompanyId = resolvedCompany.id;
-      resolvedCompanyCode = resolvedCompany.company_code;
+      resolvedCompanyCode = String(resolvedCompany.company_code).trim();
     } else {
       if (!companyId) {
         return NextResponse.json(
@@ -89,12 +105,12 @@ export async function POST(req: Request) {
           { status: 400 }
         );
       }
-      const { findCompanyById, findCompanyByCode } = await import("@/lib/data");
+      const { findCompanyById } = await import("@/lib/data");
       const selected = await findCompanyById(companyId);
       if (!selected) {
         return NextResponse.json({ error: "Selected organization not found." }, { status: 404 });
       }
-      if (selected.company_code !== companyCode) {
+      if (String(selected.company_code).trim() !== companyCode) {
         return NextResponse.json(
           {
             error: `Organization code does not match ${selected.name}. (Demo ARO code: 988573)`,
@@ -103,7 +119,7 @@ export async function POST(req: Request) {
         );
       }
       resolvedCompanyId = selected.id;
-      resolvedCompanyCode = selected.company_code;
+      resolvedCompanyCode = String(selected.company_code).trim();
     }
 
     const workerType: WorkerTypeLower | null =
@@ -127,11 +143,11 @@ export async function POST(req: Request) {
     if (result.error || !result.user) {
       return NextResponse.json(
         { error: result.error ?? "Unable to create account right now. Please try again." },
-        { status: 500 }
+        { status: 400 }
       );
     }
 
-    const res = NextResponse.json(
+    return NextResponse.json(
       {
         user: {
           ...result.user,
@@ -145,12 +161,15 @@ export async function POST(req: Request) {
       },
       { status: 201 }
     );
-
-    return res;
   } catch (err) {
     console.error("Signup error:", err);
     return NextResponse.json(
-      { error: "Unable to create account right now. Please try again." },
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Unable to create account right now. Please try again.",
+      },
       { status: 500 }
     );
   }

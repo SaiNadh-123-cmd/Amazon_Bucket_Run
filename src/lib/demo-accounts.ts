@@ -96,7 +96,7 @@ export const DEMO_ACCOUNTS: DemoAccount[] = [
     email: "driver2@relief.com",
     password: "Driver2@2026",
     badge: "Driver 2",
-    description: "Second fleet driver for load-balanced dispatch and relief delivery.",
+    description: "Second fleet driver (org code 988573) for load-balanced dispatch.",
   },
 ];
 

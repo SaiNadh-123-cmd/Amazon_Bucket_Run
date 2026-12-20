@@ -1,11 +1,12 @@
-import { createSupabaseServerClient } from "@/lib/supabase";
+import { createSupabaseAdminClient, createSupabaseServerClient } from "@/lib/supabase";
 import type { Role, SessionUser, WorkerTypeLower } from "@/types/domain";
 
 export const SESSION_COOKIE_NAME = "aro_session";
+export const DEFAULT_ARO_ORG_CODE = "988573";
 
 /**
- * Supabase-backed session user type. Mirrors the previous SessionUser
- * but is sourced directly from supabase.auth + public.profiles.
+ * Supabase-backed session user type. Sourced from supabase.auth + public.profiles,
+ * with graceful metadata fallback so logins never hard-fail on missing/mismatched profile rows.
  */
 export interface SupabaseSessionUser {
   id: string;
@@ -16,6 +17,196 @@ export interface SupabaseSessionUser {
   companyId: string;
   companyName: string;
   companyCode?: string;
+}
+
+function normalizeRole(raw: unknown): Role {
+  const val = String(raw || "").trim().toLowerCase();
+  if (val === "volunteer_donor" || val === "volunteer" || val === "supplier") {
+    return "volunteer_donor";
+  }
+  if (val === "fleet_operator" || val === "driver" || val === "worker") {
+    return "fleet_operator";
+  }
+  return "shelter_recipient";
+}
+
+function normalizeWorkerType(raw: unknown, rawRole: unknown): WorkerTypeLower | null {
+  const val = String(raw || "").trim().toLowerCase();
+  if (val === "driver" || val === "maintainer" || val === "distributor") {
+    return val;
+  }
+  if (String(rawRole || "").trim().toLowerCase() === "driver") {
+    return "driver";
+  }
+  return null;
+}
+
+function formatSupabaseError(
+  error: { code?: string; message?: string } | null | undefined,
+  fallback: string
+): string {
+  if (!error) return fallback;
+  const code = error.code ? `${error.code}: ` : "";
+  return `${code}${error.message || fallback}`;
+}
+
+async function resolveProfileWithFallback(
+  user: {
+    id: string;
+    email?: string | null;
+    user_metadata?: Record<string, unknown>;
+  }
+): Promise<SupabaseSessionUser> {
+  const supabase = await createSupabaseServerClient();
+  const admin = createSupabaseAdminClient();
+  const email = (user.email || "").trim().toLowerCase();
+  const meta = user.user_metadata || {};
+
+  // 1. Primary lookup by auth user ID
+  let profile: {
+    id: string;
+    full_name?: string | null;
+    email?: string | null;
+    role?: string | null;
+    worker_type?: string | null;
+    company_id?: string | null;
+    company_code?: string | null;
+    org_code?: string | null;
+  } | null = null;
+
+  const byId = await supabase
+    .from("profiles")
+    .select("*")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (byId.data) {
+    profile = byId.data;
+  }
+
+  // 2. Fallback: case-insensitive email lookup (handles pre-seeded rows or ID mismatches)
+  if (!profile && email) {
+    const byEmail = await supabase
+      .from("profiles")
+      .select("*")
+      .ilike("email", email)
+      .maybeSingle();
+    if (byEmail.data) {
+      profile = byEmail.data;
+    } else {
+      const adminByEmail = await admin
+        .from("profiles")
+        .select("*")
+        .ilike("email", email)
+        .maybeSingle();
+      if (adminByEmail.data) {
+        profile = adminByEmail.data;
+      }
+    }
+  }
+
+  const fallbackRole = normalizeRole(meta.role);
+  const fallbackWorkerType =
+    fallbackRole === "fleet_operator"
+      ? normalizeWorkerType(meta.worker_type, meta.role) ?? "driver"
+      : null;
+  const fallbackFullName =
+    String(meta.full_name || "").trim() || email.split("@")[0] || "ARO User";
+  const fallbackOrgCode =
+    String(meta.org_code || meta.company_code || DEFAULT_ARO_ORG_CODE).trim() ||
+    DEFAULT_ARO_ORG_CODE;
+
+  // 3. If profile is still missing, upsert one from user_metadata (best effort)
+  if (!profile) {
+    const upsertPayload: Record<string, unknown> = {
+      id: user.id,
+      email,
+      full_name: fallbackFullName,
+      role: fallbackRole,
+      worker_type: fallbackWorkerType,
+      company_code: fallbackOrgCode,
+    };
+    if (meta.company_id) {
+      upsertPayload.company_id = String(meta.company_id);
+    }
+
+    const { data: upserted } = await admin
+      .from("profiles")
+      .upsert(upsertPayload, { onConflict: "id" })
+      .select("*")
+      .maybeSingle();
+
+    if (upserted) {
+      profile = upserted;
+    }
+  }
+
+  const role = normalizeRole(profile?.role ?? fallbackRole);
+  const workerType =
+    role === "fleet_operator"
+      ? normalizeWorkerType(profile?.worker_type ?? meta.worker_type, profile?.role ?? meta.role) ??
+        "driver"
+      : null;
+
+  const companyId = String(profile?.company_id ?? meta.company_id ?? "comp-aro-988573");
+  const companyCode = String(
+    profile?.company_code ?? profile?.org_code ?? fallbackOrgCode
+  ).trim();
+
+  let companyName = "ARO";
+  if (companyId) {
+    const { data: company } = await supabase
+      .from("companies")
+      .select("name")
+      .eq("id", companyId)
+      .maybeSingle();
+    if (company?.name) companyName = company.name;
+  }
+
+  return {
+    id: profile?.id || user.id,
+    fullName: String(profile?.full_name || fallbackFullName),
+    email: String(profile?.email || email),
+    role,
+    workerType,
+    companyId,
+    companyName,
+    companyCode: role === "volunteer_donor" ? companyCode : undefined,
+  };
+}
+
+/**
+ * Ensures a row exists in public.drivers when a driver signs up or logs in.
+ */
+export async function ensureDriverRecord(params: {
+  userId: string;
+  fullName: string;
+  email: string;
+  companyId?: string;
+}) {
+  try {
+    const admin = createSupabaseAdminClient();
+    const { data: existing } = await admin
+      .from("drivers")
+      .select("id")
+      .or(`user_id.eq.${params.userId},id.eq.${params.userId}`)
+      .maybeSingle();
+
+    if (existing) return;
+
+    await admin.from("drivers").insert({
+      user_id: params.userId,
+      full_name: params.fullName,
+      email: params.email,
+      company_id: params.companyId || null,
+      status: "available",
+      shift_status: "online",
+      avg_speed_kmh: 30,
+      current_lat: 47.4167,
+      current_lng: -122.2448,
+    });
+  } catch {
+    // Non-fatal if schema/RLS differs; signup still succeeds
+  }
 }
 
 /**
@@ -32,44 +223,11 @@ export async function getSupabaseUser(): Promise<SupabaseSessionUser | null> {
 
   if (error || !user) return null;
 
-  // Fetch the profile row (which contains role, company_id, etc.)
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select(
-      "id, full_name, email, role, worker_type, company_id, company_code"
-    )
-    .eq("id", user.id)
-    .single();
-
-  if (profileError || !profile) return null;
-
-  // Resolve company name
-  let companyName = "ARO";
-  let companyId = profile.company_id;
-  if (companyId) {
-    const { data: company } = await supabase
-      .from("companies")
-      .select("name")
-      .eq("id", companyId)
-      .single();
-    if (company) companyName = company.name;
-  }
-
-  return {
-    id: profile.id,
-    fullName: profile.full_name,
-    email: profile.email,
-    role: profile.role as Role,
-    workerType: (profile.worker_type as WorkerTypeLower) ?? null,
-    companyId,
-    companyName,
-    companyCode: profile.role === "volunteer_donor" ? profile.company_code : undefined,
-  };
+  return resolveProfileWithFallback(user);
 }
 
 /**
  * Sign in with email + password via Supabase Auth.
- * Sets the Supabase session cookie so subsequent server calls are authenticated.
  */
 export async function signInWithSupabase(
   email: string,
@@ -83,58 +241,34 @@ export async function signInWithSupabase(
   });
 
   if (error || !data.user) {
-    return { user: null, error: error?.message ?? "Invalid email or password." };
+    return {
+      user: null,
+      error: formatSupabaseError(error, "Invalid email or password."),
+    };
   }
 
-  // Fetch profile to build session user
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select(
-      "id, full_name, email, role, worker_type, company_id, company_code"
-    )
-    .eq("id", data.user.id)
-    .single();
+  const sessionUser = await resolveProfileWithFallback(data.user);
 
-  if (profileError || !profile) {
-    return { user: null, error: "Profile not found for this account." };
+  if (sessionUser.role === "fleet_operator" && sessionUser.workerType === "driver") {
+    await ensureDriverRecord({
+      userId: data.user.id,
+      fullName: sessionUser.fullName,
+      email: sessionUser.email,
+      companyId: sessionUser.companyId,
+    });
   }
-
-  let companyName = "ARO";
-  let companyId = profile.company_id;
-  if (companyId) {
-    const { data: company } = await supabase
-      .from("companies")
-      .select("name")
-      .eq("id", companyId)
-      .single();
-    if (company) companyName = company.name;
-  }
-
-  const sessionUser: SupabaseSessionUser = {
-    id: profile.id,
-    fullName: profile.full_name,
-    email: profile.email,
-    role: profile.role as Role,
-    workerType: (profile.worker_type as WorkerTypeLower) ?? null,
-    companyId,
-    companyName,
-    companyCode:
-      profile.role === "volunteer_donor" ? profile.company_code : undefined,
-  };
-
-  const redirectTo = getDashboardPathForRole(sessionUser.role);
 
   return {
     user: sessionUser,
     error: null,
-    redirectTo,
+    redirectTo: getDashboardPathForRole(sessionUser.role),
   };
 }
 
 /**
  * Sign up with email + password via Supabase Auth.
- * Passes full_name, role, and org_code in options.data so the database
- * trigger automatically inserts a row into public.profiles.
+ * Passes full_name, role, worker_type, and org_code in options.data so the DB
+ * trigger automatically creates public.profiles. Also ensures public.drivers row for drivers.
  */
 export async function signUpWithSupabase(params: {
   fullName: string;
@@ -151,6 +285,9 @@ export async function signUpWithSupabase(params: {
   redirectTo?: string;
 }> {
   const supabase = await createSupabaseServerClient();
+  const orgCode = String(
+    params.orgCode || params.companyCode || DEFAULT_ARO_ORG_CODE
+  ).trim();
 
   const { data, error } = await supabase.auth.signUp({
     email: params.email.trim().toLowerCase(),
@@ -160,66 +297,29 @@ export async function signUpWithSupabase(params: {
         full_name: params.fullName.trim(),
         role: params.role,
         worker_type: params.workerType ?? null,
-        company_id: params.companyId,
-        org_code: params.orgCode ?? "988573",
+        company_id: params.companyId || null,
+        org_code: orgCode,
       },
     },
   });
 
   if (error || !data.user) {
-    return { user: null, error: error?.message ?? "Unable to create account." };
-  }
-
-  // After sign-up, the profile should exist (created by DB trigger).
-  // Fetch it to build the session user.
-  const { data: profile, error: profileError } = await supabase
-    .from("profiles")
-    .select(
-      "id, full_name, email, role, worker_type, company_id, company_code"
-    )
-    .eq("id", data.user.id)
-    .single();
-
-  if (profileError || !profile) {
-    // Profile may not be created yet (trigger async). Return minimal info.
     return {
-      user: {
-        id: data.user.id,
-        fullName: params.fullName.trim(),
-        email: params.email.trim().toLowerCase(),
-        role: params.role,
-        workerType: params.workerType ?? null,
-        companyId: params.companyId,
-        companyName: "ARO",
-        companyCode: params.companyCode,
-      },
-      error: null,
-      redirectTo: getDashboardPathForRole(params.role),
+      user: null,
+      error: formatSupabaseError(error, "Unable to create account."),
     };
   }
 
-  let companyName = "ARO";
-  let companyId = profile.company_id;
-  if (companyId) {
-    const { data: company } = await supabase
-      .from("companies")
-      .select("name")
-      .eq("id", companyId)
-      .single();
-    if (company) companyName = company.name;
-  }
+  const sessionUser = await resolveProfileWithFallback(data.user);
 
-  const sessionUser: SupabaseSessionUser = {
-    id: profile.id,
-    fullName: profile.full_name,
-    email: profile.email,
-    role: profile.role as Role,
-    workerType: (profile.worker_type as WorkerTypeLower) ?? null,
-    companyId,
-    companyName,
-    companyCode:
-      profile.role === "volunteer_donor" ? profile.company_code : undefined,
-  };
+  if (params.role === "fleet_operator" && (params.workerType === "driver" || !params.workerType)) {
+    await ensureDriverRecord({
+      userId: data.user.id,
+      fullName: params.fullName.trim(),
+      email: params.email.trim().toLowerCase(),
+      companyId: params.companyId,
+    });
+  }
 
   return {
     user: sessionUser,
@@ -234,7 +334,7 @@ export async function signUpWithSupabase(params: {
 export async function signOutWithSupabase(): Promise<{ error: string | null }> {
   const supabase = await createSupabaseServerClient();
   const { error } = await supabase.auth.signOut();
-  return { error: error?.message ?? null };
+  return { error: error ? formatSupabaseError(error, "Failed to sign out.") : null };
 }
 
 /**
@@ -246,10 +346,6 @@ export function getDashboardPathForRole(role: Role): string {
   return "/dashboard/shelter";
 }
 
-/**
- * Legacy-compatible wrapper: returns a SessionUser-shaped object from Supabase.
- * Kept for any remaining code that still imports the old auth module.
- */
 export async function getSessionFromCookiesLegacy(): Promise<SessionUser | null> {
   const user = await getSupabaseUser();
   if (!user) return null;
@@ -264,7 +360,6 @@ export async function getSessionFromCookiesLegacy(): Promise<SessionUser | null>
   };
 }
 
-// Backward-compatible alias
 export const getSessionFromCookies = getSessionFromCookiesLegacy;
 
 export type { SessionUser } from "@/types/domain";

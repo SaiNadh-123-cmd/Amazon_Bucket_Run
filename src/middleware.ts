@@ -1,7 +1,5 @@
 import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
-import { cookies } from "next/headers";
-import { headers as nextHeaders } from "next/headers";
 
 function getRoleDashboard(role: string | undefined): string {
   if (role === "volunteer_donor") return "/dashboard/hub";
@@ -12,24 +10,32 @@ function getRoleDashboard(role: string | undefined): string {
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
-  const cookieStore = await cookies();
-  const headerList = await nextHeaders();
+  let response = NextResponse.next({
+    request: {
+      headers: request.headers,
+    },
+  });
 
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL || "",
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "",
     {
       cookies: {
-        get(name: string) {
-          return cookieStore.get(name)?.value;
+        getAll() {
+          return request.cookies.getAll();
         },
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        set(name: string, value: string, options: CookieOptions) {
-          // Server Components cannot set cookies; ignore
-        },
-        // eslint-disable-next-line @typescript-eslint/no-unused-vars
-        remove(name: string, options: CookieOptions) {
-          // Server Components cannot remove cookies; ignore
+        setAll(cookiesToSet: { name: string; value: string; options: CookieOptions }[]) {
+          for (const { name, value } of cookiesToSet) {
+            request.cookies.set(name, value);
+          }
+          response = NextResponse.next({
+            request: {
+              headers: request.headers,
+            },
+          });
+          for (const { name, value, options } of cookiesToSet) {
+            response.cookies.set(name, value, options);
+          }
         },
       },
     }
@@ -52,7 +58,7 @@ export async function middleware(request: NextRequest) {
     .eq("id", user.id)
     .single();
 
-  const role = profile?.role as string | undefined;
+  const role = (profile?.role || user.user_metadata?.role) as string | undefined;
   if (!role || !["shelter_recipient", "volunteer_donor", "fleet_operator"].includes(role)) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/";
@@ -71,7 +77,7 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(targetUrl);
   }
 
-  return NextResponse.next();
+  return response;
 }
 
 export const config = {
