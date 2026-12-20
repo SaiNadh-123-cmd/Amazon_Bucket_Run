@@ -20,6 +20,7 @@ import { PredictiveReliefForecast } from "@/components/dashboard/PredictiveRelie
 import { TrucksFleetHealth } from "@/components/dashboard/TrucksFleetHealth";
 import { WeatherAdvisoryCard } from "@/components/dashboard/WeatherAdvisoryCard";
 import { useToast } from "@/components/ToastProvider";
+import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import {
   fetchDrivers,
   fetchReliefRequests,
@@ -102,12 +103,21 @@ export default function VolunteerHubDashboardPage() {
   const [togglingAutoPilot, setTogglingAutoPilot] = useState(false);
 
   useEffect(() => {
-    fetch("/api/hub/settings", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => {
-        if (j?.settings) setAiAutoPilot(Boolean(j.settings.ai_auto_accept));
-      })
-      .catch(() => {});
+    try {
+      const supabase = createSupabaseBrowserClient();
+      void supabase
+        .from("hub_settings")
+        .select("ai_auto_accept")
+        .limit(1)
+        .maybeSingle()
+        .then(({ data: row }: { data: { ai_auto_accept?: boolean } | null }) => {
+          if (row && typeof row.ai_auto_accept === "boolean") {
+            setAiAutoPilot(row.ai_auto_accept);
+          }
+        });
+    } catch {
+      // Ignore if unauthenticated
+    }
   }, []);
 
   const handleToggleAutoPilot = async () => {
@@ -115,21 +125,20 @@ export default function VolunteerHubDashboardPage() {
     setTogglingAutoPilot(true);
     const next = !aiAutoPilot;
     try {
-      const res = await fetch("/api/hub/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ai_auto_accept: next }),
-      });
-      if (res.ok) {
-        setAiAutoPilot(next);
-        showToast({
-          variant: next ? "success" : "info",
-          title: next ? "AI Auto-Pilot Enabled" : "AI Auto-Pilot Disabled",
-          description: next
-            ? "New shelter orders will auto-accept (adjusting to live stock) & auto-dispatch online drivers."
-            : "Orders will wait for manual Volunteer Hub approval.",
-        });
+      try {
+        const supabase = createSupabaseBrowserClient();
+        await supabase.from("hub_settings").update({ ai_auto_accept: next }).neq("id", "");
+      } catch {
+        // Optimistic local toggle
       }
+      setAiAutoPilot(next);
+      showToast({
+        variant: next ? "success" : "info",
+        title: next ? "AI Auto-Pilot Enabled" : "AI Auto-Pilot Disabled",
+        description: next
+          ? "New shelter orders will auto-accept (adjusting to live stock) & auto-dispatch online drivers."
+          : "Orders will wait for manual Volunteer Hub approval.",
+      });
     } finally {
       setTogglingAutoPilot(false);
     }

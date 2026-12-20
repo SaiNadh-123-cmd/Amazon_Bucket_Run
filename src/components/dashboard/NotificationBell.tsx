@@ -49,10 +49,15 @@ export function NotificationBell() {
 
   const loadNotifications = useCallback(async (announceNew = false) => {
     try {
-      const res = await fetch("/api/notifications", { cache: "no-store" });
-      if (!res.ok) return;
-      const data = await res.json();
-      const nextItems: NotificationRecord[] = data.notifications ?? [];
+      if (!isSupabaseConfigured) return;
+      const supabase = createSupabaseBrowserClient();
+      const { data, error } = await supabase
+        .from("notifications")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(20);
+      if (error || !data) return;
+      const nextItems = data as NotificationRecord[];
       if (announceNew && seenIdsRef.current.size > 0) {
         const fresh = nextItems.find((n) => !n.is_read && !seenIdsRef.current.has(n.id));
         if (fresh) {
@@ -65,7 +70,7 @@ export function NotificationBell() {
       }
       for (const n of nextItems) seenIdsRef.current.add(n.id);
       setItems(nextItems);
-      setUnreadCount(data.unreadCount ?? nextItems.filter((n) => !n.is_read).length);
+      setUnreadCount(nextItems.filter((n) => !n.is_read).length);
     } catch {
       // Ignore transient errors
     }
@@ -107,13 +112,19 @@ export function NotificationBell() {
   }, [open]);
 
   const markOne = async (id: string) => {
-    await fetch(`/api/notifications/${id}`, { method: "PATCH" });
+    if (isSupabaseConfigured) {
+      const supabase = createSupabaseBrowserClient();
+      await supabase.from("notifications").update({ is_read: true }).eq("id", id);
+    }
     setItems((prev) => prev.map((n) => (n.id === id ? { ...n, is_read: true } : n)));
     setUnreadCount((c) => Math.max(0, c - 1));
   };
 
   const markAll = async () => {
-    await fetch("/api/notifications", { method: "PATCH" });
+    if (isSupabaseConfigured) {
+      const supabase = createSupabaseBrowserClient();
+      await supabase.from("notifications").update({ is_read: true }).eq("is_read", false);
+    }
     setItems((prev) => prev.map((n) => ({ ...n, is_read: true })));
     setUnreadCount(0);
   };

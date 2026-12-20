@@ -101,7 +101,13 @@ export function DashboardShell({
       : "";
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
+    try {
+      const { createSupabaseBrowserClient } = await import("@/lib/supabase-browser");
+      const supabase = createSupabaseBrowserClient();
+      await supabase.auth.signOut();
+    } catch {
+      // Proceed to sign-in even if signOut errors
+    }
     router.push("/");
     router.refresh();
   };
