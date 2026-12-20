@@ -424,6 +424,52 @@ export default function ShelterDashboardPage() {
     setGpsLat(lat);
     setGpsLng(lng);
     setGpsLabel(label);
+
+    // Immediately update mapData in client state so the map recenters even without /api/route-tracker
+    setData((prev) => {
+      if (!prev) return prev;
+      const existingHub = prev.mapData?.nearestHub ?? {
+        id: "hub-bfi4",
+        name: "Amazon Fulfillment Hub BFI4",
+        code: "BFI4",
+        city: "Seattle / Kent, WA",
+        lat: 47.417,
+        lng: -122.245,
+        straightLineKm: 0,
+      };
+      return {
+        ...prev,
+        mapData: {
+          hasActiveDelivery: Boolean(prev.mapData?.hasActiveDelivery),
+          tileUrls: prev.mapData?.tileUrls ?? {
+            satellite:
+              "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+            general: "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+            shortest: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
+          },
+          nearestHub: existingHub,
+          origin: prev.mapData?.origin ?? {
+            label: existingHub.name,
+            lat: existingHub.lat,
+            lng: existingHub.lng,
+          },
+          destination: { label, lat, lng },
+          routeLine: prev.mapData?.routeLine ?? [],
+          distanceKm: prev.mapData?.distanceKm ?? null,
+          durationMin: prev.mapData?.durationMin ?? null,
+          driver: prev.mapData?.driver ?? {
+            name: "Elena Vance",
+            initials: "EV",
+            vehicleId: "ARO-TRK-01",
+            plateNumber: "WA-ARO-104",
+            phone: "+1 (206) 555-0148",
+            dispatchStatus: "Standby",
+          },
+          isDemoMode: prev.mapData?.isDemoMode ?? false,
+        },
+      };
+    });
+
     try {
       const [routeRes, weatherRes] = await Promise.allSettled([
         fetch("/api/route-tracker", {
@@ -503,6 +549,7 @@ export default function ShelterDashboardPage() {
       });
       return;
     }
+    setAcquiringLocation(true);
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const { latitude, longitude } = pos.coords;
@@ -514,16 +561,26 @@ export default function ShelterDashboardPage() {
         showToast({
           variant: "success",
           title: "GPS location enabled",
-          description: "Nearest Amazon Relief Hub calculated.",
+          description: `Centered at ${latitude.toFixed(4)}, ${longitude.toFixed(4)}.`,
         });
       },
-      () => {
-        showToast({
-          variant: "error",
-          title: "Location permission denied",
-          description: "Please allow browser location access to compute nearest hub routing.",
-        });
-      }
+      (err) => {
+        setAcquiringLocation(false);
+        let description = "Unable to detect your location. Please try again.";
+        let title = "Location error";
+        if (err.code === err.PERMISSION_DENIED) {
+          title = "Location permission blocked";
+          description = "Location permission blocked — please allow location in browser settings.";
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          title = "Location unavailable";
+          description = "Position unavailable — please check device GPS or network connection.";
+        } else if (err.code === err.TIMEOUT) {
+          title = "Location request timed out";
+          description = "Timed out fetching GPS coordinates. Please retry.";
+        }
+        showToast({ variant: "error", title, description });
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
@@ -649,6 +706,8 @@ export default function ShelterDashboardPage() {
                 showDriverDetails
                 allowLocationDetection
                 locationEnabled={gpsLat !== undefined && gpsLng !== undefined}
+                gpsLoading={acquiringLocation}
+                onRequestGps={handleEnableGps}
                 onLocationUpdate={handleLocationUpdate}
                 standbyPromptLabel="Request Survival Bundle"
                 onStandbyAction={() => setOrderModalOpen(true)}
@@ -659,6 +718,7 @@ export default function ShelterDashboardPage() {
                 gpsLat={gpsLat}
                 gpsLng={gpsLng}
                 locationLabel={gpsLabel}
+                gpsLoading={acquiringLocation}
                 onEnableGps={handleEnableGps}
                 onOrderCreated={loadData}
               />

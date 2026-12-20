@@ -38,6 +38,8 @@ interface InteractiveRouteMapProps {
   showDriverDetails?: boolean;
   allowLocationDetection?: boolean;
   locationEnabled?: boolean;
+  gpsLoading?: boolean;
+  onRequestGps?: () => void;
   onLocationUpdate?: (lat: number, lng: number, label: string) => Promise<void>;
   standbyPromptLabel?: string;
   onStandbyAction?: () => void;
@@ -92,12 +94,22 @@ const CARTO_DARK_TILE_URL =
 const DEFAULT_HUB_LAT = 47.417;
 const DEFAULT_HUB_LNG = -122.245;
 
+let warnedMissingGeoapifyKey = false;
+
 function getClientMapsApiKey(): string {
-  return (
-    process.env.NEXT_PUBLIC_MAPS_API_KEY ||
+  const key = (
+    process.env.NEXT_PUBLIC_GEOAPIFY_KEY ||
     process.env.NEXT_PUBLIC_GEOAPIFY_API_KEY ||
+    process.env.NEXT_PUBLIC_MAPS_API_KEY ||
     ""
   ).trim();
+  if (!key && typeof window !== "undefined" && !warnedMissingGeoapifyKey) {
+    warnedMissingGeoapifyKey = true;
+    console.warn(
+      "[ARO Map] NEXT_PUBLIC_GEOAPIFY_KEY / NEXT_PUBLIC_MAPS_API_KEY not set — falling back to OpenStreetMap & ESRI Satellite tiles."
+    );
+  }
+  return key;
 }
 
 function getClientTileUrls() {
@@ -193,12 +205,14 @@ function GeoapifyLeafletCanvas({
   mapData,
   viewMode,
   showWorldDefault,
+  userLocated,
   reroute,
   onTileError,
 }: {
   mapData: GeoapifyMapData;
   viewMode: MapViewMode;
   showWorldDefault: boolean;
+  userLocated: boolean;
   reroute?: ReroutePlan | null;
   onTileError: (msg: string) => void;
 }) {
@@ -233,25 +247,31 @@ function GeoapifyLeafletCanvas({
     if (!el) return;
 
     let cancelled = false;
+    let resizeObserver: ResizeObserver | null = null;
 
     async function init() {
       const L = (await import("leaflet")).default;
       if (cancelled || !el) return;
 
-      const centerLat = showWorldDefault
-        ? 20
-        : mapData.hasActiveDelivery
-        ? (mapData.origin.lat + mapData.destination.lat) / 2
-        : mapData.nearestHub.lat;
-      const centerLng = showWorldDefault
-        ? 0
-        : mapData.hasActiveDelivery
-        ? (mapData.origin.lng + mapData.destination.lng) / 2
-        : mapData.nearestHub.lng;
+      const hubLat = Number.isFinite(mapData.nearestHub.lat) ? mapData.nearestHub.lat : DEFAULT_HUB_LAT;
+      const hubLng = Number.isFinite(mapData.nearestHub.lng) ? mapData.nearestHub.lng : DEFAULT_HUB_LNG;
+      const destLat = Number.isFinite(mapData.destination.lat) ? mapData.destination.lat : hubLat;
+      const destLng = Number.isFinite(mapData.destination.lng) ? mapData.destination.lng : hubLng;
+
+      const centerLat = mapData.hasActiveDelivery
+        ? (mapData.origin.lat + destLat) / 2
+        : userLocated
+        ? destLat
+        : hubLat;
+      const centerLng = mapData.hasActiveDelivery
+        ? (mapData.origin.lng + destLng) / 2
+        : userLocated
+        ? destLng
+        : hubLng;
 
       const map = L.map(el, {
         center: [centerLat, centerLng],
-        zoom: showWorldDefault ? 2 : mapData.hasActiveDelivery ? 10 : 12,
+        zoom: mapData.hasActiveDelivery ? 11 : userLocated ? 13 : 12,
         minZoom: 2,
         zoomControl: true,
         attributionControl: false,
@@ -281,19 +301,20 @@ function GeoapifyLeafletCanvas({
         tileLayerRef.current = initialLayer;
       }
 
-      window.setTimeout(() => {
+      const triggerResize = () => {
         if (!cancelled && mapRef.current) {
           mapRef.current.invalidateSize();
         }
-      }, 120);
-
-      // Do not plot hardcoded hub pins or routes while in default World Map view
-      if (showWorldDefault) {
-        return;
+      };
+      window.setTimeout(triggerResize, 120);
+      window.setTimeout(triggerResize, 450);
+      if (typeof ResizeObserver !== "undefined") {
+        resizeObserver = new ResizeObserver(triggerResize);
+        resizeObserver.observe(el);
       }
 
-      // Hub / Standby Pin
-      L.circleMarker([mapData.nearestHub.lat, mapData.nearestHub.lng], {
+      // Always plot the active Hub / Standby Pin (BFI4 by default)
+      L.circleMarker([hubLat, hubLng], {
         radius: 9,
         color: "#007CC3",
         fillColor: "#0b1f3a",
@@ -307,6 +328,19 @@ function GeoapifyLeafletCanvas({
           { direction: "top" }
         )
         .addTo(map);
+
+      // Plot user's live GPS location marker when enabled
+      if (userLocated && !mapData.hasActiveDelivery) {
+        L.circleMarker([destLat, destLng], {
+          radius: 8,
+          color: "#ffffff",
+          fillColor: "#10b981",
+          fillOpacity: 1,
+          weight: 2,
+        })
+          .bindTooltip(mapData.destination.label || "Your Location", { direction: "top" })
+          .addTo(map);
+      }
 
       if (mapData.hasActiveDelivery) {
         // Partner Shelter Destination Pin
@@ -351,6 +385,7 @@ function GeoapifyLeafletCanvas({
 
     return () => {
       cancelled = true;
+      resizeObserver?.disconnect();
       tileLayerRef.current = null;
       if (mapRef.current) {
         mapRef.current.remove();
@@ -358,7 +393,7 @@ function GeoapifyLeafletCanvas({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mapData, reroute, showWorldDefault]);
+  }, [mapData, reroute, showWorldDefault, userLocated]);
 
   useEffect(() => {
     let cancelled = false;
@@ -416,6 +451,8 @@ export function InteractiveRouteMap({
   showDriverDetails = false,
   allowLocationDetection = false,
   locationEnabled = false,
+  gpsLoading = false,
+  onRequestGps,
   onLocationUpdate,
   standbyPromptLabel,
   onStandbyAction,
@@ -447,9 +484,15 @@ export function InteractiveRouteMap({
     }
   }, [mapData?.destination]);
 
+  const isDetectingGps = gpsLoading || detectingLoc;
+
   const handleDetectLocation = () => {
+    if (onRequestGps) {
+      onRequestGps();
+      return;
+    }
     if (!onLocationUpdate) return;
-    if (!("geolocation" in navigator)) {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
       setLocNotice("Browser geolocation unavailable. Enter coordinates manually.");
       setShowManualCoords(true);
       return;
@@ -464,22 +507,30 @@ export function InteractiveRouteMap({
           await onLocationUpdate(
             pos.coords.latitude,
             pos.coords.longitude,
-            "Your Detected Shelter Location"
+            `Shelter GPS (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`
           );
           setLocalLocated(true);
-          setLocNotice("GPS locked — nearest Amazon Relief Hub recalculated.");
+          setLocNotice("GPS locked — map centered on your location.");
         } catch {
           setLocNotice("Could not compute route for detected location.");
         } finally {
           setDetectingLoc(false);
         }
       },
-      () => {
+      (err) => {
         setDetectingLoc(false);
-        setLocNotice("Location permission denied — enter coordinates manually.");
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocNotice("Location permission blocked — please allow location in browser settings.");
+        } else if (err.code === err.POSITION_UNAVAILABLE) {
+          setLocNotice("Location unavailable — check device GPS or network connection.");
+        } else if (err.code === err.TIMEOUT) {
+          setLocNotice("Location request timed out — please retry or enter coordinates manually.");
+        } else {
+          setLocNotice("Unable to detect location — enter coordinates manually.");
+        }
         setShowManualCoords(true);
       },
-      { enableHighAccuracy: false, timeout: 7000 }
+      { enableHighAccuracy: true, timeout: 10000 }
     );
   };
 
@@ -612,12 +663,12 @@ export function InteractiveRouteMap({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              disabled={detectingLoc}
+              disabled={isDetectingGps}
               onClick={handleDetectLocation}
               className="inline-flex items-center gap-1 rounded-lg border border-sky-400/40 bg-[#0b2342] px-2.5 py-1 text-[11px] font-semibold text-sky-200 transition hover:bg-[#007CC3] hover:text-white disabled:opacity-60"
             >
               <Crosshair className="h-3 w-3" />
-              {detectingLoc ? "Locating..." : "Enable GPS Location"}
+              {isDetectingGps ? "Locating..." : "Enable GPS Location"}
             </button>
             <button
               type="button"
@@ -681,6 +732,7 @@ export function InteractiveRouteMap({
               mapData={resolvedMapData}
               viewMode={viewMode}
               showWorldDefault={showWorldDefault}
+              userLocated={isLocated}
               reroute={reroute}
               onTileError={setTileErrorMsg}
             />
@@ -688,12 +740,12 @@ export function InteractiveRouteMap({
               <div className="pointer-events-none absolute inset-x-0 bottom-4 z-[400] flex justify-center px-4">
                 <button
                   type="button"
-                  disabled={detectingLoc}
+                  disabled={isDetectingGps}
                   onClick={handleDetectLocation}
                   className="pointer-events-auto inline-flex items-center gap-2 rounded-xl border border-sky-300/60 bg-[#07162a] px-5 py-2.5 text-xs font-bold text-white shadow-2xl transition hover:bg-[#007CC3] disabled:opacity-60"
                 >
                   <Crosshair className="h-4 w-4 text-sky-300" />
-                  {detectingLoc ? "Detecting Location..." : "Enable My Location"}
+                  {isDetectingGps ? "Detecting Location..." : "Enable My Location"}
                 </button>
               </div>
             )}

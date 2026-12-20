@@ -14,6 +14,7 @@ interface ShelterAiRequestConsoleProps {
   gpsLat?: number;
   gpsLng?: number;
   locationLabel?: string;
+  gpsLoading?: boolean;
   onEnableGps: () => void;
   onOrderCreated: () => Promise<void>;
 }
@@ -22,6 +23,7 @@ export function ShelterAiRequestConsole({
   gpsLat,
   gpsLng,
   locationLabel,
+  gpsLoading = false,
   onEnableGps,
   onOrderCreated,
 }: ShelterAiRequestConsoleProps) {
@@ -89,15 +91,22 @@ export function ShelterAiRequestConsole({
         </div>
         <button
           type="button"
+          disabled={gpsLoading}
           onClick={onEnableGps}
-          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition ${
+          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition disabled:opacity-60 ${
             gpsLat && gpsLng
               ? "border-emerald-500/45 bg-[#06232a] text-emerald-300"
               : "border-amber-500/45 bg-[#261a06] text-amber-200 hover:bg-[#38270a]"
           }`}
         >
-          <Crosshair className="h-3 w-3" />
-          {gpsLat && gpsLng
+          {gpsLoading ? (
+            <Loader2 className="h-3 w-3 animate-spin" />
+          ) : (
+            <Crosshair className="h-3 w-3" />
+          )}
+          {gpsLoading
+            ? "Locating..."
+            : gpsLat && gpsLng
             ? `GPS Ready (${gpsLat.toFixed(2)}, ${gpsLng.toFixed(2)})`
             : "Enable GPS Location"}
         </button>
