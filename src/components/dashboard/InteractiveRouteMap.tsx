@@ -366,6 +366,66 @@ function GeoapifyLeafletCanvas({
             opacity: 0.95,
           }).addTo(map);
 
+          // Animated truck/car marker driven by real elapsed time & distance
+          const totalKm = Math.max(0.5, mapData.distanceKm ?? 5);
+          const avgSpeedKmh = 30;
+          const durationSec = Math.max(60, Math.round((totalKm / avgSpeedKmh) * 3600));
+          const routeKey = `aws_br_route_start_${mapData.nearestHub.code}_${mapData.destination.lat.toFixed(3)}_${mapData.destination.lng.toFixed(3)}`;
+          let startedAtMs = Date.now();
+          if (typeof window !== "undefined") {
+            const existing = Number(window.localStorage.getItem(routeKey) || "0");
+            if (existing > 0 && Date.now() - existing < durationSec * 1000) {
+              startedAtMs = existing;
+            } else {
+              window.localStorage.setItem(routeKey, String(startedAtMs));
+            }
+          }
+
+          const truckIcon = L.divIcon({
+            className: "aws-br-animated-truck",
+            html: `<div style="width:28px;height:28px;border-radius:9999px;background:#007CC3;border:2px solid #e0f2fe;box-shadow:0 0 14px rgba(56,189,248,0.85);display:flex;align-items:center;justify-content:center;font-size:14px;transition:transform 0.6s linear;">🚚</div>`,
+            iconSize: [28, 28],
+            iconAnchor: [14, 14],
+          });
+
+          const vehicleMarker = L.marker(activeLine[0], { icon: truckIcon }).addTo(map);
+
+          const updateTruckPosition = () => {
+            if (cancelled || !mapRef.current) return;
+            const elapsedMs = Math.max(0, Date.now() - startedAtMs);
+            const rawProgress = Math.min(elapsedMs / (durationSec * 1000), 1);
+            // Smooth visual progress loop if trip hasn't completed or stays at dest at 100%
+            const exactIdx = rawProgress * (activeLine.length - 1);
+            const i0 = Math.floor(exactIdx);
+            const i1 = Math.min(i0 + 1, activeLine.length - 1);
+            const frac = exactIdx - i0;
+            const [lat0, lng0] = activeLine[i0];
+            const [lat1, lng1] = activeLine[i1];
+            const lat = lat0 + (lat1 - lat0) * frac;
+            const lng = lng0 + (lng1 - lng0) * frac;
+            const bearing = (Math.atan2(lng1 - lng0, lat1 - lat0) * 180) / Math.PI;
+            const remainingKm = Math.max(0, totalKm * (1 - rawProgress));
+            const remainingMin = Math.max(0, Math.ceil((durationSec * (1 - rawProgress)) / 60));
+
+            vehicleMarker.setLatLng([lat, lng]);
+            vehicleMarker.setIcon(
+              L.divIcon({
+                className: "aws-br-animated-truck",
+                html: `<div style="width:28px;height:28px;border-radius:9999px;background:#007CC3;border:2px solid #e0f2fe;box-shadow:0 0 14px rgba(56,189,248,0.85);display:flex;align-items:center;justify-content:center;font-size:13px;transform:rotate(${Math.round(bearing * 0.15)}deg);">🚚</div>`,
+                iconSize: [28, 28],
+                iconAnchor: [14, 14],
+              })
+            );
+            vehicleMarker.bindTooltip(
+              `${mapData.driver?.vehicleId || "ARO-TRK-01"} • ${remainingKm.toFixed(1)} km left • ${avgSpeedKmh} km/h • ETA ${remainingMin}m`,
+              { direction: "top" }
+            );
+          };
+
+          updateTruckPosition();
+          const animTimer = window.setInterval(updateTruckPosition, 1000);
+          map.on("remove", () => window.clearInterval(animTimer));
+
           map.fitBounds(polyline.getBounds(), { padding: [34, 34] });
         } else {
           map.fitBounds(

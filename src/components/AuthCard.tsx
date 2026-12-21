@@ -22,6 +22,7 @@ import {
 import { CardSnowCap } from "@/components/SnowAccumulation";
 import { useToast } from "@/components/ToastProvider";
 import { FLEET_ROLES } from "@/lib/demo-accounts";
+import { loginVolunteer, registerVolunteer } from "@/lib/volunteer-store";
 import type { DemoAccount, FleetRoleKey, UserRole } from "@/types/auth";
 import type { PublicCompany } from "@/types/domain";
 
@@ -105,22 +106,21 @@ export function AuthCard({
     companies.find((c) => c.id === selectedCompanyId) ?? companies[0] ?? null;
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/companies")
-      .then((res) => res.json())
-      .then((data) => {
-        if (!active || !Array.isArray(data.companies)) return;
-        setCompanies(data.companies);
-        if (data.companies.length > 0) {
-          setSelectedCompanyId((prev) => prev || data.companies[0].id);
-        }
-      })
-      .catch(() => {
-        // Keep empty gracefully
-      });
-    return () => {
-      active = false;
-    };
+    const now = new Date().toISOString();
+    const defaultCompanies: PublicCompany[] = [
+      {
+        id: "org-aro-default",
+        name: "Amazon Relief Operations (ARO)",
+        created_at: now,
+      },
+      {
+        id: "org-blanket-run",
+        name: "AWS Blanket Run Civic Hub",
+        created_at: now,
+      },
+    ];
+    setCompanies(defaultCompanies);
+    setSelectedCompanyId((prev) => prev || defaultCompanies[0].id);
   }, [mode]);
 
   const clearError = (key: keyof FieldErrors) => {
@@ -215,24 +215,62 @@ export function AuthCard({
     setIsSubmitting(true);
 
     try {
+      // Authenticate or register Volunteer accounts through volunteer-store (DynamoDB + live mirror)
+      if (role === "volunteer_donor") {
+        if (mode === "signin") {
+          const authRes = await loginVolunteer(email, password);
+          if (!authRes.ok || !authRes.volunteer) {
+            setInlineError(authRes.error || "Invalid volunteer email or password.");
+            setIsSubmitting(false);
+            return;
+          }
+          const successMsg = `Signed in as ${authRes.volunteer.fullName}. Opening AWS Blanket Run...`;
+          setSubmitAlert(successMsg);
+          setFallbackRoute("/dashboard/blanket-run/");
+          showToast({
+            variant: "success",
+            title: "Welcome to AWS Blanket Run",
+            description: successMsg,
+          });
+          window.location.replace("/dashboard/blanket-run/");
+          return;
+        } else {
+          const regRes = await registerVolunteer({
+            fullName: fullName.trim(),
+            email: email.trim(),
+            password,
+            orgCode: addNewCompany ? newCompanyCode.trim() : companyCode.trim(),
+          });
+          if (!regRes.ok || !regRes.volunteer) {
+            setInlineError(regRes.error || "Could not register volunteer account.");
+            setIsSubmitting(false);
+            return;
+          }
+          const successMsg = `Account created for ${regRes.volunteer.fullName}. Added to Active Volunteer switcher!`;
+          setSubmitAlert(successMsg);
+          setFallbackRoute("/dashboard/blanket-run/");
+          showToast({
+            variant: "success",
+            title: "Volunteer Registered",
+            description: successMsg,
+          });
+          window.location.replace("/dashboard/blanket-run/");
+          return;
+        }
+      }
+
       const targetRoute =
-        role === "volunteer_donor"
-          ? "/dashboard/blanket-run/"
-          : role === "fleet_operator"
+        role === "fleet_operator"
           ? "/dashboard/fleet/"
           : "/dashboard/shelter/";
       const roleLabel =
         role === "fleet_operator"
           ? selectedFleetMeta.label
-          : role === "volunteer_donor"
-          ? "Volunteer"
           : "Partner Shelter";
       const successMsg = `${
         mode === "signin" ? "Signed in" : "Account ready"
       } as ${roleLabel}. Opening ${
-        role === "volunteer_donor"
-          ? "AWS Blanket Run"
-          : role === "fleet_operator"
+        role === "fleet_operator"
           ? "Fleet Operations Terminal"
           : "Relief Shelter Console"
       }...`;

@@ -1,85 +1,75 @@
 # AWS Blanket Run
 
-Volunteer coordination platform that turns donated **blankets and jackets** into verified deliveries — showing what every **collection point** has in stock, what nearby **shelters** need, and which pickups **volunteers** have claimed.
+Volunteer relief coordination platform that turns donated **blankets and jackets** into verified, atomic deliveries — showing live stock at every **collection point**, real-time needs at nearby **shelters**, animated time-and-distance fleet routing, live **Open-Meteo** temperature telemetry, and credential-gated **Active Volunteer** switching with a real-time activity feed.
 
-**Live AWS Deployment:** https://blanket-run-wn5ei3.amplify.app
+**Live AWS Deployment:** https://amazon-bucket-run.amplify.app
 
 ---
 
-## Architecture (AWS Only)
-
-This application is powered exclusively by:
-
-- **AWS Amplify** — Hosts and serves the Next.js frontend and SSR API routes
-- **AWS Lambda** — Serverless Node.js 22 backend handling all business logic & transactions
-- **Amazon DynamoDB** — Two tables (`BlanketRunPlaces` for collection points & shelters, and `BlanketRunBundles` for delivery bundles)
+## How We Uniquely Use AWS (Amplify · API Gateway · AWS Lambda · Amazon DynamoDB)
 
 ```
-Frontend (AWS Amplify)  →  API Gateway (HTTP API)  →  AWS Lambda (index.mjs)  →  Amazon DynamoDB
+Next.js App (AWS Amplify)  ──►  API Gateway (HTTP API)  ──►  AWS Lambda  ──►  Amazon DynamoDB
 ```
 
----
+| AWS Service | Unique Role in AWS Blanket Run |
+| --- | --- |
+| **Amazon DynamoDB** | Powers **atomic, zero-double-booking relief logistics** using `TransactWriteItems`, conditional updates (`ConditionExpression`), and optimistic concurrency (`needsVersion`), plus single-table volunteer auth (`PK="VOLUNTEER"`, `SK="EMAIL#<email>"`) and chronological volunteer activity logs (`PK="VOLUNTEER_ACTION"`, `SK="TS#<ISO>#<id>"`). |
+| **AWS Lambda** | Serverless compute executing transaction guards, stock deductions, atomic claim race resolution (`HTTP 200` winner vs `HTTP 409 Conflict` loser), salted `crypto.scryptSync` password hashing, and mid-route version checks. |
+| **Amazon API Gateway** | Low-latency HTTP API (`https://4ggflvskog.execute-api.ap-south-1.amazonaws.com`) fronting Lambda endpoints with CORS for instant browser-to-cloud state sync. |
+| **AWS Amplify** | Continuous Git-triggered builds and global hosting of the Next.js static export (`./dist`) connected directly to API Gateway. |
 
-## Core Problem Solved: Atomic Stock & Mid-Route Changes
-
-1. **Two volunteers claim the same bundle at the same instant**
-   - Claims execute as a **DynamoDB conditional update** (`ConditionExpression: "#s = :open"`).
-   - Only the first volunteer succeeds (`HTTP 200`). The second volunteer immediately receives **`HTTP 409 Conflict`** containing `claimedBy` so no pickup is ever double-claimed.
-   - Use the built-in **`⚡ Race Test`** button on any open bundle to fire simultaneous claims from **Volunteer 1 (Riya Sharma)** and **Volunteer 2 (Aman Verma)** and verify the atomic lock live.
-
-2. **Stock stays accurate (never goes negative)**
-   - Creating a bundle from a collection point uses **DynamoDB `TransactWriteItems`** to deduct `blankets` & `jackets` (`ConditionExpression: "blankets >= :b AND jackets >= :j"`) and insert the bundle atomically in a single transaction.
-
-3. **A shelter's needs change mid-route**
-   - Every time a shelter updates its needs (`PUT /places/{id}/needs`), DynamoDB atomically increments **`needsVersion`**.
-   - Claimed bundles compare `shelterVersionAtClaim` against the current `needsVersion` and immediately surface **`needsChanged: true`** + `shelterNeedsNow`.
-   - On delivery (`POST /bundles/{id}/deliver`), DynamoDB executes an optimistic-locked `TransactWriteItems` (with retry) that reduces shelter needs without dropping below `0` and returns any leftover surplus in **`extra`** so volunteers can redirect items elsewhere.
+> **Lambda extension for volunteer accounts & activity stream:** Drop-in handler code lives at [`aws-lambda/volunteers-extension.mjs`](./aws-lambda/volunteers-extension.mjs) for adding `/volunteers`, `/volunteers/register`, `/volunteers/login`, and `/actions` directly onto the existing DynamoDB table and IAM role.
 
 ---
 
-## 2 Volunteer Accounts
+## Core Problems Solved
 
-| Account | Name | Email | Password |
-|---|---|---|---|
-| Volunteer 1 | Riya Sharma | `volunteer1@blanketrun.org` | `Volunteer1@2026` |
-| Volunteer 2 | Aman Verma | `volunteer2@blanketrun.org` | `Volunteer2@2026` |
+1. **Zero Double-Claimed Pickups (Atomic DynamoDB Locks)**
+   - Claims run as conditional updates (`ConditionExpression: "#s = :open"`).
+   - First volunteer wins (`HTTP 200`); any concurrent request is atomically blocked (`HTTP 409 Conflict` with `claimedBy`).
+   - Built-in **`⚡ Race Test`** fires simultaneous claims from **Riya Sharma** and **Aman Sharma** so judges can watch the atomic lock resolve live.
 
-> Switch instantly between **Riya Sharma** and **Aman Verma** directly in the top bar of `/dashboard/blanket-run`.
+2. **Stock Never Goes Negative (`TransactWriteItems`)**
+   - Creating a delivery bundle deducts `blankets` & `jackets` (`ConditionExpression: "blankets >= :b AND jackets >= :j"`) and inserts the bundle atomically in one transaction.
 
----
+3. **Mid-Route Shelter Need Changes (Optimistic Concurrency)**
+   - Updating a shelter's needs (`PUT /places/{id}/needs`) increments **`needsVersion`**.
+   - Active claimed bundles compare `shelterVersionAtClaim` vs. current `needsVersion` and immediately surface **`needsChanged: true`**.
+   - Delivery reduces shelter needs without dropping below `0` and calculates leftover surplus in **`extra`** for immediate redirection.
 
-## AWS Lambda + DynamoDB API Endpoints
+4. **Dynamic `Active Volunteer` Switcher (Read-Only vs. Credential-Gated Edits)**
+   - Dynamically renders **Riya Sharma**, **Aman Sharma**, and any newly registered volunteer.
+   - Separates `loggedInVolunteer` from `viewedVolunteer`: viewing another volunteer's dashboard enters **Read-Only mode** with a clear banner, and any write triggers a **Volunteer Login Required** modal pre-filled with that volunteer's email.
 
-| Action | Method & Path | Payload |
-|---|---|---|
-| Health Check | `GET /` | — |
-| List Collection Points & Shelters | `GET /places` | — |
-| Add Collection Point or Shelter | `POST /places` | `{ name, type: "collection" \| "shelter", area, blankets, jackets }` |
-| Add Donation Stock | `POST /places/{id}/stock` | `{ blankets, jackets }` |
-| Update Shelter Needs Mid-Route | `PUT /places/{id}/needs` | `{ blankets, jackets }` |
-| Create Bundle (Atomic Transaction) | `POST /bundles` | `{ fromPlaceId, toShelterId, blankets, jackets }` |
-| List Bundles (+ `needsChanged` flag) | `GET /bundles?status=open\|claimed\|delivered` | — |
-| Claim / Release / Deliver Bundle | `POST /bundles/{id}/claim` · `/release` · `/deliver` | `{ volunteer }` |
-
----
-
-## Environment Configuration
-
-Set the following variable in `.env` (and in **AWS Amplify → App settings → Environment variables**):
-
-```env
-AWS_DB=https://4ggflvskog.execute-api.ap-south-1.amazonaws.com
-```
+5. **Live Relief Center Temperature & Time-Distance Route Animation**
+   - Fetches real-time weather & road risk via **Open-Meteo** (zero key/quota failure) with animated loading indicators.
+   - **Predictions Panel** honors the searched or live GPS location across weather, nearby vulnerable facilities, available relief funds, surge forecasts, and interactive 2D/3D Plotly charts.
+   - Active deliveries animate a glowing truck marker smoothly along the OSRM route polyline based on exact elapsed time vs. total travel duration (`progress = clamp(elapsed / duration, 0, 1)`), syncing remaining km, speed, and ETA countdown.
 
 ---
 
-## Run Locally
+## Default Volunteer Accounts
+
+| Volunteer | Email | Password |
+| --- | --- | --- |
+| **Riya Sharma** | `riya.sharma@amazonrelief.org` | `Volunteer1@2026` |
+| **Aman Sharma** | `aman.sharma@amazonrelief.org` | `Volunteer2@2026` |
+
+- New volunteer accounts can register directly from the Sign In page (Org Code: `988573`) and appear dynamically in the **Active Volunteer** bar across both `/dashboard/blanket-run/` and `/dashboard/hub/`.
+
+---
+
+## Local Development & Verification
 
 ```bash
 npm install
-npm run typecheck
+npx tsc --noEmit
 npm run build
-npm run start
 ```
 
-Open `http://localhost:3000/dashboard/blanket-run` for instant access to the live AWS Lambda + DynamoDB workspace.
+Configure `.env`:
+
+```env
+NEXT_PUBLIC_AWS_DB=https://4ggflvskog.execute-api.ap-south-1.amazonaws.com
+```

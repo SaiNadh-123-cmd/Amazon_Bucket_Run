@@ -1,9 +1,32 @@
 "use client";
 
-import { CloudSnow, ThermometerSnowflake, Wind } from "lucide-react";
+import { CloudSnow, Loader2, ThermometerSnowflake, Wind } from "lucide-react";
 import type { WeatherAdvisory } from "@/types/domain";
 
-export function WeatherAdvisoryCard({ weather }: { weather: WeatherAdvisory }) {
+export function WeatherAdvisoryCard({
+  weather,
+  loading = false,
+}: {
+  weather: WeatherAdvisory | null;
+  loading?: boolean;
+}) {
+  if (loading || !weather) {
+    return (
+      <div className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4 space-y-2.5 self-start">
+        <div className="flex items-center gap-2">
+          <ThermometerSnowflake className="h-4 w-4 text-sky-400" />
+          <h3 className="text-xs font-bold uppercase tracking-wider text-sky-100">
+            Relief Center Weather
+          </h3>
+        </div>
+        <div className="flex items-center gap-2 py-4 text-xs text-sky-300">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          <span>Fetching location &amp; relief center temperature...</span>
+        </div>
+      </div>
+    );
+  }
+
   const riskColor =
     weather.roadRisk === "Severe"
       ? "border-rose-500/50 bg-[#2a0c18] text-rose-300"

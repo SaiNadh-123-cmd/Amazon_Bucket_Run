@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowRight,
@@ -8,26 +8,40 @@ import {
   CheckCircle2,
   Home,
   Loader2,
+  Lock,
   Package,
   Plus,
   RefreshCw,
   ShieldCheck,
   Sparkles,
-  UserCheck,
+  Thermometer,
   Zap,
 } from "lucide-react";
+import { ActiveVolunteerBar } from "@/components/dashboard/ActiveVolunteerBar";
+import { VolunteerActivityPanel } from "@/components/dashboard/VolunteerActivityPanel";
+import { VolunteerLoginModal } from "@/components/dashboard/VolunteerLoginModal";
 import { useToast } from "@/components/ToastProvider";
 import type { AwsBundle, AwsPlace } from "@/lib/aws-blanket-run";
+import { fetchLiveWeatherOpenMeteo, type LiveWeatherDetails } from "@/lib/client-weather";
+import {
+  getLoggedInVolunteer,
+  getViewedVolunteerName,
+  listVolunteers,
+  logVolunteerAction,
+  normalizeVolunteerName,
+  setViewedVolunteerName,
+  subscribeVolunteerSync,
+  type VolunteerRecord,
+} from "@/lib/volunteer-store";
 
 const AWS_API = (
   process.env.NEXT_PUBLIC_AWS_DB ||
   "https://4ggflvskog.execute-api.ap-south-1.amazonaws.com"
 ).replace(/\/+$/, "");
 
-const VOLUNTEERS = [
-  { id: "vol-1", name: "Riya Sharma", email: "volunteer1@blanketrun.org", color: "sky" },
-  { id: "vol-2", name: "Aman Verma", email: "volunteer2@blanketrun.org", color: "emerald" },
-] as const;
+// Default Relief Center coordinates (Patna / Station Road region)
+const DEFAULT_CENTER_LAT = 25.5941;
+const DEFAULT_CENTER_LNG = 85.1376;
 
 export default function BlanketRunDashboardPage() {
   const { showToast } = useToast();
@@ -36,7 +50,18 @@ export default function BlanketRunDashboardPage() {
   const [collectionPoints, setCollectionPoints] = useState<AwsPlace[]>([]);
   const [shelters, setShelters] = useState<AwsPlace[]>([]);
   const [bundles, setBundles] = useState<AwsBundle[]>([]);
-  const [activeVolunteer, setActiveVolunteer] = useState<string>(VOLUNTEERS[0].name);
+
+  // Dynamic volunteer list + separate loggedInVolunteer vs viewedVolunteer
+  const [volunteers, setVolunteers] = useState<VolunteerRecord[]>([]);
+  const [loggedInVolunteer, setLoggedInVolunteerState] = useState<VolunteerRecord | null>(null);
+  const [viewedVolunteerName, setViewedVolunteerNameState] = useState<string>("Riya Sharma");
+  const [loginModalOpen, setLoginModalOpen] = useState(false);
+  const [blockedActionLabel, setBlockedActionLabel] = useState<string | undefined>(undefined);
+
+  // Live Relief Center weather (Open-Meteo)
+  const [weather, setWeather] = useState<LiveWeatherDetails | null>(null);
+  const [weatherLoading, setWeatherLoading] = useState(true);
+
   const [busyId, setBusyId] = useState<string | null>(null);
   const [raceResult, setRaceResult] = useState<string | null>(null);
 
@@ -58,6 +83,42 @@ export default function BlanketRunDashboardPage() {
   const [stockDraft, setStockDraft] = useState<Record<string, { b: string; j: string }>>({});
   const [needsDraft, setNeedsDraft] = useState<Record<string, { b: string; j: string }>>({});
 
+  const viewedVolunteer = useMemo(() => {
+    return (
+      volunteers.find((v) => v.fullName.toLowerCase() === viewedVolunteerName.toLowerCase()) ||
+      volunteers[0] ||
+      null
+    );
+  }, [volunteers, viewedVolunteerName]);
+
+  const isReadOnly = useMemo(() => {
+    if (!viewedVolunteer) return false;
+    if (!loggedInVolunteer) return true;
+    return loggedInVolunteer.email.toLowerCase() !== viewedVolunteer.email.toLowerCase();
+  }, [loggedInVolunteer, viewedVolunteer]);
+
+  const requireAuth = (actionLabel: string): boolean => {
+    if (!isReadOnly && loggedInVolunteer) return true;
+    setBlockedActionLabel(actionLabel);
+    setLoginModalOpen(true);
+    return false;
+  };
+
+  const loadVolunteers = useCallback(async () => {
+    const res = await listVolunteers();
+    setVolunteers(res.volunteers);
+    const session = getLoggedInVolunteer();
+    setLoggedInVolunteerState(session);
+    const savedViewed = getViewedVolunteerName();
+    if (savedViewed && res.volunteers.some((v) => v.fullName.toLowerCase() === savedViewed.toLowerCase())) {
+      setViewedVolunteerNameState(savedViewed);
+    } else if (session) {
+      setViewedVolunteerNameState(session.fullName);
+    } else if (res.volunteers[0]) {
+      setViewedVolunteerNameState(res.volunteers[0].fullName);
+    }
+  }, []);
+
   const loadState = useCallback(async (silent = false) => {
     if (!silent) setRefreshing(true);
     try {
@@ -78,7 +139,14 @@ export default function BlanketRunDashboardPage() {
       }
       if (bundlesRes.ok) {
         const bData = await bundlesRes.json();
-        if (Array.isArray(bData)) setBundles(bData);
+        if (Array.isArray(bData)) {
+          setBundles(
+            bData.map((b: AwsBundle) => ({
+              ...b,
+              claimedBy: b.claimedBy ? normalizeVolunteerName(b.claimedBy) : b.claimedBy,
+            }))
+          );
+        }
       }
     } finally {
       setLoading(false);
@@ -86,14 +154,47 @@ export default function BlanketRunDashboardPage() {
     }
   }, []);
 
+  const loadWeather = useCallback(async () => {
+    setWeatherLoading(true);
+    try {
+      const w = await fetchLiveWeatherOpenMeteo(
+        DEFAULT_CENTER_LAT,
+        DEFAULT_CENTER_LNG,
+        "Patna Relief Center"
+      );
+      setWeather(w);
+    } finally {
+      setWeatherLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
+    void loadVolunteers();
     void loadState(false);
-    const t = window.setInterval(() => void loadState(true), 8000);
-    return () => window.clearInterval(t);
-  }, [loadState]);
+    void loadWeather();
+    const t = window.setInterval(() => {
+      void loadState(true);
+      void loadVolunteers();
+    }, 5000);
+    const unsub = subscribeVolunteerSync((type) => {
+      if (type === "volunteers" || type === "session" || type === "viewed" || type === "all") {
+        void loadVolunteers();
+      }
+    });
+    return () => {
+      window.clearInterval(t);
+      unsub();
+    };
+  }, [loadState, loadVolunteers, loadWeather]);
+
+  const handleSelectVolunteer = (vol: VolunteerRecord) => {
+    setViewedVolunteerNameState(vol.fullName);
+    setViewedVolunteerName(vol.fullName);
+  };
 
   const handleAddPlace = async (e: FormEvent) => {
     e.preventDefault();
+    if (!requireAuth("+ Add Point / Shelter")) return;
     if (!pName.trim()) return;
     setBusyId("add-place");
     try {
@@ -109,7 +210,18 @@ export default function BlanketRunDashboardPage() {
         }),
       });
       if (res.ok) {
-        showToast({ variant: "success", title: `${pType === "collection" ? "Collection Point" : "Shelter"} saved to DynamoDB` });
+        await logVolunteerAction({
+          actorName: loggedInVolunteer!.fullName,
+          actorEmail: loggedInVolunteer!.email,
+          actionType: "place_added",
+          title: `Added ${pType === "collection" ? "Collection Point" : "Shelter"}`,
+          details: `${pName.trim()} (${pBlankets}B / ${pJackets}J)`,
+          location: pArea.trim() || "Regional Hub",
+        });
+        showToast({
+          variant: "success",
+          title: `${pType === "collection" ? "Collection Point" : "Shelter"} saved to DynamoDB`,
+        });
         setPName("");
         setPArea("");
         setNewPlaceOpen(false);
@@ -121,6 +233,7 @@ export default function BlanketRunDashboardPage() {
   };
 
   const handleAddStock = async (point: AwsPlace) => {
+    if (!requireAuth(`+ Add Donation at ${point.name}`)) return;
     const draft = stockDraft[point.id] || { b: "5", j: "2" };
     const b = Math.max(0, parseInt(draft.b, 10) || 0);
     const j = Math.max(0, parseInt(draft.j, 10) || 0);
@@ -133,7 +246,18 @@ export default function BlanketRunDashboardPage() {
         body: JSON.stringify({ blankets: b, jackets: j }),
       });
       if (res.ok) {
-        showToast({ variant: "success", title: `Added +${b} blankets, +${j} jackets at ${point.name}` });
+        await logVolunteerAction({
+          actorName: loggedInVolunteer!.fullName,
+          actorEmail: loggedInVolunteer!.email,
+          actionType: "donation_added",
+          title: `Added +${b}B / +${j}J stock`,
+          details: `Live donation recorded at ${point.name}.`,
+          location: point.area || point.name,
+        });
+        showToast({
+          variant: "success",
+          title: `Added +${b} blankets, +${j} jackets at ${point.name}`,
+        });
         await loadState(false);
       }
     } finally {
@@ -142,6 +266,7 @@ export default function BlanketRunDashboardPage() {
   };
 
   const handleUpdateNeeds = async (shelter: AwsPlace) => {
+    if (!requireAuth(`Update Needs Mid-Route for ${shelter.name}`)) return;
     const draft = needsDraft[shelter.id] || {
       b: String(Math.max(0, shelter.blankets - 5)),
       j: String(Math.max(0, shelter.jackets - 2)),
@@ -157,6 +282,14 @@ export default function BlanketRunDashboardPage() {
       });
       const json = await res.json();
       if (res.ok) {
+        await logVolunteerAction({
+          actorName: loggedInVolunteer!.fullName,
+          actorEmail: loggedInVolunteer!.email,
+          actionType: "needs_updated",
+          title: `Updated shelter needs (v${json.needsVersion})`,
+          details: `${shelter.name} now needs ${b} blankets, ${j} jackets.`,
+          location: shelter.area || shelter.name,
+        });
         showToast({
           variant: "info",
           title: `Shelter needs updated (v${json.needsVersion})`,
@@ -171,6 +304,7 @@ export default function BlanketRunDashboardPage() {
 
   const handleCreateBundle = async (e: FormEvent) => {
     e.preventDefault();
+    if (!requireAuth("Create Delivery Bundle")) return;
     if (!fromPlaceId || !toShelterId) return;
     setBusyId("create-bundle");
     try {
@@ -186,6 +320,14 @@ export default function BlanketRunDashboardPage() {
       });
       const json = await res.json();
       if (res.ok) {
+        await logVolunteerAction({
+          actorName: loggedInVolunteer!.fullName,
+          actorEmail: loggedInVolunteer!.email,
+          actionType: "bundle_created",
+          title: `Created bundle (${json.blankets}B / ${json.jackets}J)`,
+          details: `Reserved atomically from ${json.fromName} to ${json.toName}.`,
+          location: json.toName,
+        });
         showToast({
           variant: "success",
           title: "Bundle created atomically (TransactWriteItems)",
@@ -204,16 +346,35 @@ export default function BlanketRunDashboardPage() {
     }
   };
 
-  const handleBundleAction = async (bundleId: string, action: "claim" | "release" | "deliver", volunteer = activeVolunteer) => {
+  const handleBundleAction = async (
+    bundleId: string,
+    action: "claim" | "release" | "deliver",
+    volunteer = viewedVolunteerName
+  ) => {
+    if (!requireAuth(`${action.toUpperCase()} bundle`)) return;
+    const actor = loggedInVolunteer!.fullName;
     setBusyId(`${action}-${bundleId}`);
     try {
       const res = await fetch(`${AWS_API}/bundles/${bundleId}/${action}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ volunteer }),
+        body: JSON.stringify({ volunteer: action === "claim" ? actor : volunteer }),
       });
       const json = await res.json();
       if (res.ok) {
+        const actionType =
+          action === "claim"
+            ? "bundle_claimed"
+            : action === "release"
+            ? "bundle_released"
+            : "bundle_delivered";
+        await logVolunteerAction({
+          actorName: actor,
+          actorEmail: loggedInVolunteer!.email,
+          actionType,
+          title: `Bundle ${action === "claim" ? "claimed" : action === "release" ? "released" : "delivered"}`,
+          details: `Bundle ${bundleId.slice(0, 8)} updated in Amazon DynamoDB.`,
+        });
         if (action === "deliver" && json.extra && (json.extra.blankets > 0 || json.extra.jackets > 0)) {
           showToast({
             variant: "info",
@@ -224,7 +385,7 @@ export default function BlanketRunDashboardPage() {
           showToast({
             variant: "success",
             title: `Bundle ${action === "claim" ? "claimed" : action === "release" ? "released" : "delivered"}`,
-            description: `By ${volunteer} in DynamoDB.`,
+            description: `By ${actor} in DynamoDB.`,
           });
         }
         await loadState(false);
@@ -233,7 +394,7 @@ export default function BlanketRunDashboardPage() {
           variant: "error",
           title: res.status === 409 ? "Atomic Conflict (409)" : "Action failed",
           description: json.claimedBy
-            ? `Already claimed by ${json.claimedBy}!`
+            ? `Already claimed by ${normalizeVolunteerName(json.claimedBy)}!`
             : json.error || "Action blocked by DynamoDB condition.",
         });
         await loadState(false);
@@ -244,6 +405,9 @@ export default function BlanketRunDashboardPage() {
   };
 
   const handleRaceTest = async (bundleId: string) => {
+    if (!requireAuth("⚡ Race Test")) return;
+    const v1 = volunteers[0]?.fullName || "Riya Sharma";
+    const v2 = volunteers[1]?.fullName || "Aman Sharma";
     setBusyId(`race-${bundleId}`);
     setRaceResult(null);
     try {
@@ -251,21 +415,29 @@ export default function BlanketRunDashboardPage() {
         fetch(`${AWS_API}/bundles/${bundleId}/claim`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ volunteer: VOLUNTEERS[0].name }),
-        }).then(async (r) => ({ who: VOLUNTEERS[0].name, status: r.status, body: await r.json() })),
+          body: JSON.stringify({ volunteer: v1 }),
+        }).then(async (r) => ({ who: v1, status: r.status, body: await r.json() })),
         fetch(`${AWS_API}/bundles/${bundleId}/claim`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ volunteer: VOLUNTEERS[1].name }),
-        }).then(async (r) => ({ who: VOLUNTEERS[1].name, status: r.status, body: await r.json() })),
+          body: JSON.stringify({ volunteer: v2 }),
+        }).then(async (r) => ({ who: v2, status: r.status, body: await r.json() })),
       ]);
 
       const winner = [r1, r2].find((r) => r.status === 200);
       const loser = [r1, r2].find((r) => r.status === 409);
-      const msg = winner && loser
-        ? `Race Test Passed! ${winner.who} won (HTTP 200). ${loser.who} was atomically blocked by DynamoDB (HTTP 409 — already claimed by ${loser.body.claimedBy || winner.who}).`
-        : `${r1.who}: HTTP ${r1.status} | ${r2.who}: HTTP ${r2.status}`;
+      const msg =
+        winner && loser
+          ? `Race Test Passed! ${winner.who} won (HTTP 200). ${loser.who} was atomically blocked by DynamoDB (HTTP 409 — already claimed by ${normalizeVolunteerName(loser.body.claimedBy || winner.who)}).`
+          : `${r1.who}: HTTP ${r1.status} | ${r2.who}: HTTP ${r2.status}`;
       setRaceResult(msg);
+      await logVolunteerAction({
+        actorName: loggedInVolunteer!.fullName,
+        actorEmail: loggedInVolunteer!.email,
+        actionType: "race_test",
+        title: "Ran atomic claim race test",
+        details: msg,
+      });
       showToast({ variant: "success", title: "Concurrent Claim Race Resolved", description: msg });
       await loadState(false);
     } finally {
@@ -293,33 +465,23 @@ export default function BlanketRunDashboardPage() {
             </div>
           </div>
 
-          {/* Instant 2-Volunteer Switcher */}
-          <div className="flex items-center gap-1.5 rounded-xl border border-sky-400/30 bg-[#050f20] p-1">
-            <span className="px-2 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-              Active Volunteer:
-            </span>
-            {VOLUNTEERS.map((v) => {
-              const active = activeVolunteer === v.name;
-              return (
-                <button
-                  key={v.id}
-                  type="button"
-                  onClick={() => setActiveVolunteer(v.name)}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
-                    active ? "bg-[#007CC3] text-white" : "text-slate-300 hover:bg-[#0b1f3a]"
-                  }`}
-                >
-                  <UserCheck className="h-3 w-3" />
-                  {v.name}
-                </button>
-              );
-            })}
-          </div>
+          {/* Dynamic Volunteer Switcher */}
+          <ActiveVolunteerBar
+            volunteers={volunteers}
+            loggedInVolunteer={loggedInVolunteer}
+            viewedVolunteerName={viewedVolunteerName}
+            onSelectVolunteer={handleSelectVolunteer}
+            compact
+          />
 
           <div className="flex items-center gap-2">
+            <VolunteerActivityPanel currentActorName={loggedInVolunteer?.fullName} />
             <button
               type="button"
-              onClick={() => setNewPlaceOpen((v) => !v)}
+              onClick={() => {
+                if (!requireAuth("+ Add Point / Shelter")) return;
+                setNewPlaceOpen((v) => !v);
+              }}
               className="inline-flex items-center gap-1 rounded-xl bg-[#007CC3] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#008be0]"
             >
               <Plus className="h-3.5 w-3.5" />
@@ -327,7 +489,11 @@ export default function BlanketRunDashboardPage() {
             </button>
             <button
               type="button"
-              onClick={() => void loadState(false)}
+              onClick={() => {
+                void loadState(false);
+                void loadVolunteers();
+                void loadWeather();
+              }}
               className="inline-flex items-center gap-1 rounded-xl border border-sky-400/35 bg-[#0b1f3a] px-2.5 py-1.5 text-xs font-semibold text-sky-200 hover:text-white"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
@@ -350,11 +516,37 @@ export default function BlanketRunDashboardPage() {
       </header>
 
       <main className="mx-auto max-w-[1440px] px-4 pt-24 pb-16 sm:px-6 space-y-5">
+        {/* Read-Only Banner when viewing another volunteer's dashboard */}
+        {isReadOnly && viewedVolunteer && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/50 bg-[#261a06] px-4 py-3 text-xs text-amber-100">
+            <div className="flex items-center gap-2">
+              <Lock className="h-4 w-4 shrink-0 text-amber-400" />
+              <span>
+                Viewing <strong>{viewedVolunteer.fullName}&apos;s</strong> dashboard{" "}
+                <strong className="text-amber-300">(Read-Only)</strong>. Sign in as{" "}
+                <strong>{viewedVolunteer.fullName}</strong> to make changes.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setBlockedActionLabel(undefined);
+                setLoginModalOpen(true);
+              }}
+              className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-[#050b18] hover:bg-amber-400"
+            >
+              Sign in as {viewedVolunteer.fullName.split(" ")[0]}
+            </button>
+          </div>
+        )}
+
         {/* Hero KPIs */}
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4">
             <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Collection Stock</p>
-            <p className="mt-1 text-2xl font-extrabold text-sky-300">{totalBlankets} <span className="text-xs font-semibold text-slate-300">blankets</span></p>
+            <p className="mt-1 text-2xl font-extrabold text-sky-300">
+              {totalBlankets} <span className="text-xs font-semibold text-slate-300">blankets</span>
+            </p>
             <p className="text-xs text-cyan-300">{totalJackets} jackets ready</p>
           </div>
           <div className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4">
@@ -366,6 +558,25 @@ export default function BlanketRunDashboardPage() {
             <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Claimed In Route</p>
             <p className="mt-1 text-2xl font-extrabold text-amber-300">{claimedCount}</p>
             <p className="text-xs text-slate-400">Mid-route version checked</p>
+          </div>
+          <div className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4">
+            <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400 flex items-center gap-1">
+              <Thermometer className="h-3.5 w-3.5 text-sky-400" />
+              Relief Center Temp
+            </p>
+            {weatherLoading || !weather ? (
+              <p className="mt-2 flex items-center gap-1.5 text-xs text-sky-300">
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                Fetching temp...
+              </p>
+            ) : (
+              <>
+                <p className="mt-1 text-2xl font-extrabold text-white">{weather.temperatureC}°C</p>
+                <p className="text-[11px] text-slate-300 truncate">
+                  {weather.condition} • {weather.windKmh} km/h
+                </p>
+              </>
+            )}
           </div>
           <div className="rounded-2xl border border-sky-400/35 bg-[#07162a] p-4">
             <p className="font-mono text-[10px] uppercase tracking-wider text-slate-400">Active Database</p>
@@ -598,7 +809,7 @@ export default function BlanketRunDashboardPage() {
                               onClick={() => void handleBundleAction(b.id, "claim")}
                               className="flex-1 rounded-lg bg-[#007CC3] px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-[#008be0]"
                             >
-                              Claim as {activeVolunteer.split(" ")[0]}
+                              Claim as {viewedVolunteerName.split(" ")[0]}
                             </button>
                             <button
                               type="button"
@@ -615,7 +826,7 @@ export default function BlanketRunDashboardPage() {
                             <button
                               type="button"
                               disabled={busyId === `deliver-${b.id}`}
-                              onClick={() => void handleBundleAction(b.id, "deliver", b.claimedBy || activeVolunteer)}
+                              onClick={() => void handleBundleAction(b.id, "deliver", b.claimedBy || viewedVolunteerName)}
                               className="flex-1 inline-flex items-center justify-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500"
                             >
                               <CheckCircle2 className="h-3 w-3" />
@@ -624,7 +835,7 @@ export default function BlanketRunDashboardPage() {
                             <button
                               type="button"
                               disabled={busyId === `release-${b.id}`}
-                              onClick={() => void handleBundleAction(b.id, "release", b.claimedBy || activeVolunteer)}
+                              onClick={() => void handleBundleAction(b.id, "release", b.claimedBy || viewedVolunteerName)}
                               className="rounded-lg border border-slate-600 bg-[#07162a] px-2.5 py-1.5 text-[11px] text-slate-200 hover:bg-[#102b4f]"
                             >
                               Release
@@ -640,6 +851,18 @@ export default function BlanketRunDashboardPage() {
           </>
         )}
       </main>
+
+      <VolunteerLoginModal
+        open={loginModalOpen}
+        targetVolunteer={viewedVolunteer}
+        actionLabel={blockedActionLabel}
+        onClose={() => setLoginModalOpen(false)}
+        onAuthenticated={(vol) => {
+          setLoggedInVolunteerState(vol);
+          setViewedVolunteerNameState(vol.fullName);
+          void loadVolunteers();
+        }}
+      />
     </div>
   );
 }

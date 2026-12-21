@@ -13,6 +13,7 @@ import {
 import { AiChatbotWidget } from "@/components/dashboard/AiChatbotWidget";
 import { NotificationBell } from "@/components/dashboard/NotificationBell";
 import { ProblemReportConsole } from "@/components/dashboard/ProblemReportConsole";
+import { VolunteerActivityPanel } from "@/components/dashboard/VolunteerActivityPanel";
 import type { ApiModeStatus, ReroutePlan, Role, SessionUser } from "@/types/domain";
 
 interface DashboardShellProps {
@@ -240,6 +241,7 @@ export function DashboardShell({
               </p>
               <p className="text-[10px] text-slate-300 leading-tight">{user.email}</p>
             </div>
+            <VolunteerActivityPanel currentActorName={user.fullName} />
             <NotificationBell />
             <button
               type="button"

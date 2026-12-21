@@ -14,12 +14,22 @@ import {
   UploadCloud,
   Users,
 } from "lucide-react";
+import { ActiveVolunteerBar } from "@/components/dashboard/ActiveVolunteerBar";
 import { DashboardShell } from "@/components/dashboard/DashboardShell";
 import { FactoryGuardPredictions } from "@/components/dashboard/FactoryGuardPredictions";
 import { PredictiveReliefForecast } from "@/components/dashboard/PredictiveReliefForecast";
 import { TrucksFleetHealth } from "@/components/dashboard/TrucksFleetHealth";
+import { VolunteerLoginModal } from "@/components/dashboard/VolunteerLoginModal";
 import { WeatherAdvisoryCard } from "@/components/dashboard/WeatherAdvisoryCard";
 import { useToast } from "@/components/ToastProvider";
+import {
+  getLoggedInVolunteer,
+  getViewedVolunteerName,
+  listVolunteers,
+  setViewedVolunteerName,
+  subscribeVolunteerSync,
+  type VolunteerRecord,
+} from "@/lib/volunteer-store";
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser";
 import {
   fetchDrivers,
@@ -77,6 +87,39 @@ const FLEET_ROLE_LABEL: Record<WorkerTypeLower, string> = {
 export default function VolunteerHubDashboardPage() {
   const { showToast } = useToast();
   const [data, setData] = useState<HubPayload | null>(null);
+  const [volunteers, setVolunteers] = useState<VolunteerRecord[]>([]);
+  const [loggedInVol, setLoggedInVol] = useState<VolunteerRecord | null>(null);
+  const [viewedVolName, setViewedVolName] = useState<string>("Riya Sharma");
+  const [volLoginOpen, setVolLoginOpen] = useState(false);
+
+  useEffect(() => {
+    const syncVols = async () => {
+      const res = await listVolunteers();
+      setVolunteers(res.volunteers);
+      const sess = getLoggedInVolunteer();
+      setLoggedInVol(sess);
+      const saved = getViewedVolunteerName();
+      if (saved && res.volunteers.some((v) => v.fullName.toLowerCase() === saved.toLowerCase())) {
+        setViewedVolName(saved);
+      } else if (sess) {
+        setViewedVolName(sess.fullName);
+      } else if (res.volunteers[0]) {
+        setViewedVolName(res.volunteers[0].fullName);
+      }
+    };
+    void syncVols();
+    const unsub = subscribeVolunteerSync(() => void syncVols());
+    return () => unsub();
+  }, []);
+
+  const viewedVol =
+    volunteers.find((v) => v.fullName.toLowerCase() === viewedVolName.toLowerCase()) ||
+    volunteers[0] ||
+    null;
+  const isVolReadOnly =
+    Boolean(viewedVol) &&
+    (!loggedInVol || loggedInVol.email.toLowerCase() !== viewedVol!.email.toLowerCase());
+
   const [section, setSection] = useState<
     "overview" | "inventory" | "dispatch" | "trucks" | "insights" | "problem-report"
   >("overview");
@@ -551,6 +594,51 @@ export default function VolunteerHubDashboardPage() {
         { id: "insights", label: "Predictions" },
       ]}
     >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <ActiveVolunteerBar
+          volunteers={volunteers}
+          loggedInVolunteer={loggedInVol}
+          viewedVolunteerName={viewedVolName}
+          onSelectVolunteer={(vol) => {
+            setViewedVolName(vol.fullName);
+            setViewedVolunteerName(vol.fullName);
+          }}
+        />
+        <a
+          href="/dashboard/blanket-run/"
+          className="rounded-xl border border-sky-400/35 bg-[#0b1f3a] px-3 py-2 text-xs font-semibold text-sky-200 hover:text-white"
+        >
+          Open AWS Blanket Run →
+        </a>
+      </div>
+
+      {isVolReadOnly && viewedVol && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-400/50 bg-[#261a06] px-4 py-2.5 text-xs text-amber-100">
+          <span>
+            Viewing <strong>{viewedVol.fullName}&apos;s</strong> dashboard{" "}
+            <strong className="text-amber-300">(Read-Only)</strong>. Sign in as{" "}
+            <strong>{viewedVol.fullName}</strong> to make changes.
+          </span>
+          <button
+            type="button"
+            onClick={() => setVolLoginOpen(true)}
+            className="rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-bold text-[#050b18] hover:bg-amber-400"
+          >
+            Sign in as {viewedVol.fullName.split(" ")[0]}
+          </button>
+        </div>
+      )}
+
+      <VolunteerLoginModal
+        open={volLoginOpen}
+        targetVolunteer={viewedVol}
+        onClose={() => setVolLoginOpen(false)}
+        onAuthenticated={(vol) => {
+          setLoggedInVol(vol);
+          setViewedVolName(vol.fullName);
+        }}
+      />
+
       <div className="flex flex-wrap items-center gap-3">
         <button
           type="button"
